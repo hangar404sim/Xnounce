@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/pack_resolver.h`; the interface is documented there.
 #include "core/pack_resolver.h"
 
 #include <algorithm>
@@ -107,7 +105,8 @@ std::vector<std::string> airlineCodesFromFlightNumber(
   if (f.size() < 3) return out;
   if (isLetter(f[0]) && isLetter(f[1]) && isLetter(f[2]))
     out.push_back(f.substr(0, 3));
-  // Two letters or digits, not both digits, then digits.
+  // IATA two-character airline prefix (alphanumeric, not two digits) followed
+  // by a non-letter flight number, e.g. "LH400" or "U2123".
   if (isAlnum(f[0]) && isAlnum(f[1]) &&
       !(std::isdigit(static_cast<unsigned char>(f[0])) &&
         std::isdigit(static_cast<unsigned char>(f[1])))) {
@@ -123,7 +122,9 @@ std::vector<std::string> airlineCodesFromFlightNumber(
 Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
                        const ResolveInput& in) {
   Resolution r;
-  // 1 and 2: the livery's mapping.
+  // Precedence order per docs/VP_SPEC.md § 1.4 (D-9).
+  // 1–2: Livery mapping (sidecar airlinepack.cfg already merged over
+  // liveries.ini).
   if (!in.livery.airline.empty()) {
     if (const Pack* p = lib.find(in.livery.airline)) {
       r.pack = p;
@@ -131,7 +132,7 @@ Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
       return r;
     }
   }
-  // 3: the SimBrief callsign.
+  // 3: SimBrief OFP callsign.
   for (const std::string& code :
        airlineCodesFromFlightNumber(airlines, in.ofpCallsign)) {
     if (const Pack* p = lib.find(code);
@@ -141,7 +142,7 @@ Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
       return r;
     }
   }
-  // 4: the flight number entered in the aircraft.
+  // 4: Flight number entered in the aircraft.
   for (const std::string& code :
        airlineCodesFromFlightNumber(airlines, in.flightNumber)) {
     if (const Pack* p = lib.find(code);
@@ -151,7 +152,7 @@ Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
       return r;
     }
   }
-  // 5a: a pack's code in the livery name.
+  // 5a: Pack ICAO token in the livery folder name.
   for (const std::string& tok : icaoTokens(in.liveryName)) {
     if (const Pack* p = lib.find(tok);
         p && !p->mappingOnly && !p->isDefault()) {
@@ -160,7 +161,7 @@ Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
       return r;
     }
   }
-  // 5b: an airline's name in the livery name.
+  // 5b: Airline name match in the livery folder name.
   for (const std::string& code : airlines.icaoForLiveryName(in.liveryName)) {
     if (const Pack* p = lib.find(code);
         p && !p->mappingOnly && !p->isDefault()) {
@@ -169,7 +170,7 @@ Resolution resolvePack(const PackLibrary& lib, const AirlineTable& airlines,
       return r;
     }
   }
-  // 6: the Default pack.
+  // 6: Default pack fallback.
   if (const Pack* p = lib.defaultPack()) {
     r.pack = p;
     r.reason = in.livery.airline.empty() ? "no airline match: Default pack"

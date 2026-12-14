@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/aircraft/xp_common.h`; the interface is documented there.
 #include "aircraft/xp_common.h"
 
 #include <algorithm>
@@ -13,11 +11,11 @@ namespace {
 
 constexpr float kMsToKt = 1.943844f;
 constexpr float kMToFt = 3.280840f;
-/// An aircraft can change its ICAO designator after it loaded (an engine
-/// option, for example), so it is read again this often, in seconds.
+// Some aircraft change their ICAO designator at runtime (e.g. ToLiss engine
+// options), so re-read it at this interval in seconds.
 constexpr float kIcaoRefresh = 5.0f;
-/// A camera this far from the aircraft (m) is outside it whatever the view
-/// type says.
+// Cameras further than this from the aircraft (m) are treated as external
+// regardless of view_is_external.
 constexpr double kCameraFarM = 200;
 
 }  // namespace
@@ -52,8 +50,8 @@ std::vector<std::string> XpCommon::resolve() {
 void XpCommon::readCamera(SimState& s) const {
   const auto eyeZ = eyeZ_.getDouble();
   if (!eyeZ || !std::isfinite(*eyeZ)) return;
-  // X-Plane's camera in the aircraft's axes. Any camera counts, also one a
-  // plugin placed (X-Camera).
+  // Transform X-Plane's world camera into body axes so plugin-placed cameras
+  // (e.g. X-Camera) are tracked accurately.
   const auto vx = viewX_.getDouble(), vy = viewY_.getDouble(),
              vz = viewZ_.getDouble();
   const auto lx = localX_.getDouble(), ly = localY_.getDouble(),
@@ -70,7 +68,8 @@ void XpCommon::readCamera(SimState& s) const {
       return;
     }
   }
-  // Without X-Plane's camera: the pilot's head (VP_SPEC § 4.5).
+  // Fall back to pilots_head_z when world camera datarefs are unavailable
+  // (docs/VP_SPEC.md § 4.5).
   if (const auto head = headZ_.getDouble(); head && std::isfinite(*head)) {
     s.cameraKnown = true;
     s.cameraAftM = static_cast<float>(*head - *eyeZ);
@@ -82,7 +81,8 @@ SimState XpCommon::read(float dt, const CabinGeometry& cabin) {
   SimState s;
   s.paused = truthy(paused_);
   s.replay = truthy(replay_);
-  // The clock stands still in a pause and in a replay (VP_SPEC § 4.4).
+  // Freeze the purser clock in pause or replay, and ignore frame-time spikes
+  // >= 10 s (docs/VP_SPEC.md § 4.4).
   if (!s.paused && !s.replay && std::isfinite(dt) && dt > 0 && dt < 10)
     clock_ += dt;
   s.t = clock_;

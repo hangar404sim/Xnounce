@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/toliss/toliss_signals.h`; the interface is
-/// documented there.
 #include "aircraft/toliss/toliss_signals.h"
 
 #include <algorithm>
@@ -12,11 +9,11 @@ namespace xn::toliss {
 
 namespace {
 
-/// Full travel of an ACP volume knob in degrees.
+// Full rotation of an ACP volume knob in degrees.
 constexpr float kKnobFullDeg = 270.0f;
 
-/// The numbers of a "raw <name> = v v v" event row, or nothing when the
-/// event is about another dataref.
+// Parses the numeric list from a "raw <name> = v ..." event row, or returns
+// nullopt when the event names another dataref.
 std::optional<std::vector<float>> rawValues(const std::string& event,
                                             const char* name) {
   const std::string head = std::string("raw ") + name + " = ";

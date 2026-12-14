@@ -33,11 +33,11 @@ class SettingsStore {
   /// times first, as it always has.
   const std::vector<SettingDef>& defs() const { return defs_; }
 
-  /// What `load` did.
+  /// Result of loading a settings file.
   struct Loaded {
-    /// The settings came from the file of the plugin's old name.
+    /// True if settings were read from legacy `FXAnnounce.ini`.
     bool fromLegacy = false;
-    /// One line for each default of an older version that was upgraded.
+    /// Human-readable notes for each upgraded default or `[general] reset`.
     std::vector<std::string> migrated;
   };
   /// Reads the settings file. When `path` doesn't exist and `legacyPath`

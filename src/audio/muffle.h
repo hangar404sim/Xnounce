@@ -1,6 +1,6 @@
 /// @file
-/// The closed cockpit door as a filter (VP_SPEC § 4.5): a second-order
-/// Butterworth low-pass on mono 16-bit samples. It runs on the decode worker.
+/// Closed-door low-pass filter on mono 16-bit PCM (docs/VP_SPEC.md § 4.5).
+/// Runs on the decode worker thread.
 #pragma once
 
 #include <cstdint>
@@ -8,8 +8,9 @@
 
 namespace xn {
 
-/// Filters `in` into a new buffer. The cutoff is clamped to 20 Hz … 0.45 x
-/// the sample rate; the output is clipped to 16 bits.
+/// Applies a 2nd-order Butterworth low-pass filter to mono 16-bit PCM.
+/// Non-finite cutoffs default to 800 Hz; `cutoffHz` is clamped to
+/// [20 Hz, 0.45 * rate] and output samples are clamped to 16-bit range.
 std::vector<int16_t> lowPass(const std::vector<int16_t>& in, int rate,
                              float cutoffHz);
 

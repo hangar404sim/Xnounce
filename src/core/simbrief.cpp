@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/simbrief.h`; the interface is documented there.
 #include "core/simbrief.h"
 
 #include <algorithm>
@@ -29,6 +27,23 @@ std::optional<long long> parseWhole(const std::string& text) {
   return v;
 }
 
+// A non-negative number, with or without decimals, else nothing.
+std::optional<double> parseAmount(const std::string& text) {
+  const std::string t(trim(text));
+  if (t.empty() || t.size() > 18) return std::nullopt;
+  int dots = 0;
+  for (char c : t) {
+    if (c == '.') {
+      if (++dots > 1) return std::nullopt;
+    } else if (c < '0' || c > '9') {
+      return std::nullopt;
+    }
+  }
+  const double v = std::strtod(t.c_str(), nullptr);
+  if (!std::isfinite(v)) return std::nullopt;
+  return v;
+}
+
 }  // namespace
 
 std::optional<Ofp> parseOfp(const OfpText& t, std::string* why) {
@@ -38,8 +53,9 @@ std::optional<Ofp> parseOfp(const OfpText& t, std::string* why) {
   };
   if (t.seqno <= 0) return fail("simbrief_hub has no OFP yet");
   const auto etd = parseWhole(t.estOut);
+  // 946684800 = 2000-01-01T00:00:00Z; earlier timestamps are invalid.
   if (!etd || *etd < 946684800)
-    return fail("the OFP has no usable ETD (est_out)");  // before 2000: junk
+    return fail("the OFP has no usable ETD (est_out)");
   Ofp o;
   o.seqno = t.seqno;
   o.stale = t.stale;
@@ -54,19 +70,26 @@ std::optional<Ofp> parseOfp(const OfpText& t, std::string* why) {
     o.pax = static_cast<int>(*p);
   if (const auto m = parseWhole(t.maxPassengers); m && *m > 0 && *m <= 2000)
     o.seats = static_cast<int>(*m);
+  // Weights come in the OFP's units; an OFP in pounds says "lbs".
+  const double toKg = iequals(trim(t.units), "lbs") ? 0.45359237 : 1.0;
+  if (const auto f = parseAmount(t.fuelPlanRamp); f && *f <= 1e6)
+    o.rampFuelKg = *f * toKg;
+  if (const auto f = parseAmount(t.freight); f && *f <= 1e6)
+    o.freightKg = *f * toKg;
   if (why) why->clear();
   return o;
 }
 
 namespace {
 
-/// Below this groundspeed on the ground at the origin, a latched flight may be
-/// back at the stand (VP_SPEC § 4.2a).
+// Below this groundspeed on the ground at the origin, a latched flight may be
+// back at the stand (docs/VP_SPEC.md § 4.2a).
 constexpr double kBackAtOriginKt = 30;
 
 }  // namespace
 
 double distanceNm(double lat1, double lon1, double lat2, double lon2) {
+  // Haversine formula; 3440.065 is Earth's mean radius in nautical miles.
   const double r = kPi / 180.0;
   const double dLat = (lat2 - lat1) * r, dLon = (lon2 - lon1) * r;
   const double a = std::sin(dLat / 2) * std::sin(dLat / 2) +
@@ -97,7 +120,8 @@ void OfpTracker::update(const std::optional<Ofp>& ofp, const OfpPlace& origin,
                         bool onGround, double gsKt, double t, bool tookOff,
                         const Settings& set) {
   if (!tookOff && latched_) {
-    // The kept OFP was flown: a new flight.
+    // Purser reset for a new flight: retire the latched OFP so it is flagged as
+    // already flown if simbrief_hub still serves it.
     flownSeqno_ = latched_->ofp.seqno;
     latched_.reset();
   }
@@ -220,23 +244,6 @@ double secondsUntil(double atSec, double nowSec) {
   return d;
 }
 
-LeadRange leadRange(const AircraftType& type) {
-  LeadRange r{type.lead.minMin * 60.0, type.lead.maxMin * 60.0,
-              type.lead.seats};
-  if (r.maxS < r.minS) std::swap(r.minS, r.maxS);
-  r.seats = std::max(1, r.seats);
-  return r;
-}
-
-double boardingLead(const AircraftType& type, int pax, int ofpSeats,
-                    double jitterS) {
-  const LeadRange r = leadRange(type);
-  const int seats = ofpSeats > 0 ? ofpSeats : r.seats;
-  const double load =
-      std::clamp(static_cast<double>(std::max(0, pax)) / seats, 0.0, 1.0);
-  return std::max(0.0, r.minS + (r.maxS - r.minS) * load + jitterS);
-}
-
 std::string zuluLabel(double sec) {
   const int m = static_cast<int>(secondOfDay(sec) / 60.0);
   char buf[16];
@@ -244,24 +251,26 @@ std::string zuluLabel(double sec) {
   return buf;
 }
 
-BoardingPlan makeBoardingPlan(const Ofp& ofp, const AircraftType& type, int pax,
-                              double jitterS) {
+BoardingPlan makeBoardingPlan(const Ofp& ofp, int pax) {
   BoardingPlan p;
   p.valid = true;
   p.seqno = ofp.seqno;
   p.etdSec = secondOfDay(static_cast<double>(ofp.estOut));
-  // The aircraft's passenger count wins over the OFP's.
-  const int people = pax > 0 ? pax : std::max(0, ofp.pax);
-  p.pax = people;
-  const double lead = boardingLead(type, people, ofp.seats, jitterS);
-  p.boardingAtSec = secondOfDay(p.etdSec - lead);
-  char buf[64];
-  std::snprintf(buf, sizeof(buf), ", lead %.0f min for %d pax", lead / 60.0,
-                people);
+  p.pax = pax > 0 ? pax : std::max(0, ofp.pax);
+  p.rampFuelKg = ofp.rampFuelKg;
+  p.freightKg = ofp.freightKg;
+  // The summary leaves the passengers out: they change while boarding, and
+  // the Status tab shows them live.
+  char fuel[64] = "";
+  if (ofp.rampFuelKg > 0)
+    std::snprintf(fuel, sizeof(fuel), ", ramp fuel %.0f kg", ofp.rampFuelKg);
+  char freight[64] = "";
+  if (ofp.freightKg > 0)
+    std::snprintf(freight, sizeof(freight), ", freight %.0f kg", ofp.freightKg);
   p.summary =
       (ofp.callsign.empty() ? std::string("OFP") : ofp.callsign) + " " +
       ofp.origin + "-" + ofp.destination + ", ETD " + zuluLabel(p.etdSec) +
-      ", boarding " + zuluLabel(p.boardingAtSec) + buf +
+      fuel + freight +
       (ofp.stale ? " (simbrief_hub: last download failed, older plan)" : "");
   return p;
 }

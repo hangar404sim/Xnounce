@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/ui/window.h`; the interface is documented there.
 #include "ui/window.h"
 
 #include <XPLMDisplay.h>
@@ -27,12 +25,14 @@ class XnWindow : public ImgWindow {
                   xplm_WindowLayerFloatingWindows) {
     SetWindowTitle("Xnounce");
     SetWindowResizingLimits(kMinW, kMinH, 3000, 2400);
-    // ImgWindow leaves its context current. No imgui.ini in X-Plane's folder.
+    // ImgWindow's constructor leaves its ImGui context current; disable
+    // imgui.ini so ImGui doesn't write a file into X-Plane's directory.
     ImGui::GetIO().IniFilename = nullptr;
   }
 
   void storeGeometry(Settings& s) {
-    // Pop-out and VR windows aren't placed in global boxels.
+    // Pop-out OS windows and VR windows don't use X-Plane global boxels; skip
+    // saving so we don't overwrite the in-sim geometry.
     if (!IsInsideSim()) return;
     GetWindowGeometry(s.winLeft, s.winTop, s.winRight, s.winBottom);
   }
@@ -85,7 +85,8 @@ void showWindow(bool show) {
     XPLMGetScreenBoundsGlobal(&sl, &st, &sr, &sb);
     const bool onScreen = r - l >= kMinW && t - b >= kMinH && l >= sl &&
                           r <= sr && t <= st && b >= sb;
-    // The first opening, or the monitors changed: centre a 760 x 640 window.
+    // First open or saved geometry is off-screen (e.g. monitor layout changed):
+    // center a 760 x 640 window in X-Plane global boxels (Y increases upward).
     if (!onScreen) {
       const int w = 760, h = 640;
       l = sl + ((sr - sl) - w) / 2;
@@ -113,6 +114,7 @@ void destroyWindow() {
   }
   delete gWindow;
   gWindow = nullptr;
+  // Re-apply saved tab selection when a new ImgWindow context is created.
   gState.tabRestored = false;
 }
 
@@ -120,6 +122,7 @@ void shutdownUi() {
   destroyWindow();
   ImgWindow::sFontAtlas.reset();
   ImgWindow::Shutdown();
+  // Clear raw ImFont* pointers whose backing atlas was just destroyed.
   fonts() = Fonts{};
 }
 

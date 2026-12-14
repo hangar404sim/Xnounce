@@ -22,7 +22,8 @@ namespace xn::zibo737 {
 
 class Module : public AircraftModule {
  public:
-  /// `options` are the user's 737 settings, read every tick.
+  /// `options` must outlive `Module`; read every tick so Settings changes
+  /// apply immediately.
   explicit Module(const Options& options);
   Module(const Module&) = delete;  // `refs_` points into this object
   Module& operator=(const Module&) = delete;
@@ -89,6 +90,8 @@ class Module : public AircraftModule {
                        DataRef("laminar/B738/tab/zone4_payload"),
                        DataRef("laminar/B738/tab/zone5_payload")};
   DataRef seats_{"laminar/B738/std_pax_num"};
+  DataRef cargo1_{"laminar/B738/tab/zone_cargo1_payload"};
+  DataRef cargo2_{"laminar/B738/tab/zone_cargo2_payload"};
   DataRef bus1_{"laminar/B738/electric/ac_tnsbus1_status"};
   DataRef bus2_{"laminar/B738/electric/ac_tnsbus2_status"};
   DataRef genOff1_{"laminar/B738/annunciator/gen_off_bus1"};
@@ -102,18 +105,19 @@ class Module : public AircraftModule {
   DataRef cruiseAlt_{"laminar/B738/autopilot/fmc_cruise_alt"};
   DataRef micPa_[2] = {DataRef("laminar/B738/audio/capt/mic_button6"),
                        DataRef("laminar/B738/audio/fo/mic_button6")};
-  // The aircraft's own turnaround and announcements (docs/aircraft/zibo737.md
+  // Turnaround and aircraft announcement state (docs/aircraft/zibo737.md
   // § 4, § 5). `msg_playing` holds Xnounce's next announcement.
   DataRef autoFlight_{"laminar/B738/tab/auto_flight"};
-  /// The tablet's NO SMOKING option: 0 the switch, 1 chime only, 2 none.
+  // Tablet NO SMOKING option: 0 switch fitted, 1 chime only, 2 none.
   DataRef noSmokingOption_{"laminar/B738/fms/no_smoking"};
   AirsideFollow airside_;
   DataRef msgPlaying_{"laminar/b738/fmodpack/msg_playing"};
-  DataRef cabinReady_{"laminar/B738/system/cabin_ready"};
-  DataRef paxLighting_{"737x/cabin/set_pax_lighting"};
-  DataRef callLight_{"laminar/B738/annunciator/cabin_call_annun"};
+  DataRef cabinReady_{"laminar/B738/system/cabin_ready"};  // trace only
+  DataRef paxLighting_{"737x/cabin/set_pax_lighting"};     // trace only
+  DataRef callLight_{
+      "laminar/B738/annunciator/cabin_call_annun"};  // trace only
 
-  /// Every dataref above, for `activate` and the trace.
+  /// Every dataref above, resolved in `activate` and recorded in traces.
   std::vector<DataRef*> refs_;
 };
 

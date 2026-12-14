@@ -1,0 +1,98 @@
+# turnaround service: a boarding started by a double flick switches to following it; loaded is BoardingComplete at once (Run3(XN))
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    48.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    48.50  out    music on
+    48.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    48.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    88.50  out    play BoardingWelcome
+    88.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    88.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now BoardingWelcome
+    88.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    96.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+    96.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    96.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   349.50  note   the aircraft's turnaround service runs: boarding follows it, complete when the aircraft is loaded
+   349.50  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+   349.50  next   BoardingWelcome in 0:46 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   395.75  out    play BoardingWelcome
+   395.75  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   395.75  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+   395.75  next   BoardingWelcome in 4:23 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   403.75  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   403.75  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+   403.75  next   BoardingWelcome in 4:15 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   659.00  out    play BoardingWelcome
+   659.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   659.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+   659.00  next   BoardingWelcome in 3:46 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   667.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   667.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+   667.00  next   BoardingWelcome in 3:38 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   886.00  out    play BoardingWelcome
+   886.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   886.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+   886.00  next   BoardingWelcome in 2:23 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   894.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   894.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+   894.00  next   BoardingWelcome in 2:15 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1030.00  out    play BoardingWelcome
+  1030.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1030.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1030.00  next   BoardingWelcome in 3:50 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1038.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1038.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+  1038.00  next   BoardingWelcome in 3:42 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1260.25  out    play BoardingWelcome
+  1260.25  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1260.25  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1260.25  next   BoardingWelcome in 3:20 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1268.25  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1268.25  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+  1268.25  next   BoardingWelcome in 3:12 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1460.50  out    play BoardingWelcome
+  1460.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1460.50  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1460.50  next   BoardingWelcome in 2:34 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1468.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1468.50  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+  1468.50  next   BoardingWelcome in 2:26 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1615.00  out    play BoardingWelcome
+  1615.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1615.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1615.00  next   BoardingWelcome in 4:36 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1623.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1623.00  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+  1623.00  next   BoardingWelcome in 4:28 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1891.25  out    play BoardingWelcome
+  1891.25  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1891.25  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1891.25  next   BoardingWelcome in 2:13 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1899.25  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1899.25  state  Boarding | PreFlight | boarding 48.50..1000000000000.00 | attempt 1 | now -
+  1899.25  next   BoardingWelcome in 2:05 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1974.50  note   boarding complete (the aircraft is loaded)
+  1974.50  out    music off
+  1974.50  out    play BoardingComplete
+  1974.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+  1974.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+  1974.50  next   ArmDoors on beacon, pushback or engine start
+  1982.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+  1982.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+  1982.50  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: the aircraft's turnaround service runs: boarding follows it, complete when the aircraft is loaded
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: cabin call: the aircraft's turnaround service boards the passengers; three calls within 5 s complete boarding
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: boarding complete (the aircraft is loaded)
+INFO  purser: BoardingComplete playing: BoardingComplete

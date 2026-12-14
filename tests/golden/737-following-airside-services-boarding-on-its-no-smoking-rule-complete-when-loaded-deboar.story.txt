@@ -1,6 +1,6 @@
 # 737 following Airside Services: boarding on its NO SMOKING rule, complete when loaded, deboarding with it (Run1(XN), D-29)
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the EFB, or NO SMOKING (CHIME) flicked twice
     15.50  svc    Airside Services started: Xnounce follows its boarding
    378.50  svc    Airside Services boards the passengers (NO SMOKING switch)
    378.50  note   boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
@@ -62,14 +62,14 @@
   1383.50  out    chime
   1383.50  event  CabinSecured(takeoff) queued: cabin calling: no answer needed @z-1/l43200
   1383.50  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff): cabin calling, attempt 1
-  1383.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
+  1383.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING (CHIME) flick while taxiing
   1385.50  out    play CabinSecured(takeoff)#ip
   1385.50  event  CabinSecured(takeoff) playing: CabinSecured(takeoff)#ip (no answer needed) @z-1/l43200
   1385.50  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff)
-  1385.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
+  1385.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING (CHIME) flick while taxiing
   1393.50  event  CabinSecured(takeoff) played: CabinSecured(takeoff)#ip (no answer needed) @z-1/l43200
   1393.50  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-  1393.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
+  1393.50  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING (CHIME) flick while taxiing
   1400.75  note   line-up signal (landing lights ON)
   1400.75  out    play CrewTakeSeats(takeoff)
   1400.75  event  CrewTakeSeats(takeoff) playing: CrewTakeSeats(takeoff) @z-1/l43200
@@ -121,56 +121,57 @@
   2900.75  out    chime
   2900.75  event  CabinSecured(landing) queued: cabin calling: no answer needed @z-1/l43200
   2900.75  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing): cabin calling, attempt 1
-  2900.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2900.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   2902.75  out    play CabinSecured(landing)#ip
   2902.75  event  CabinSecured(landing) playing: CabinSecured(landing)#ip (no answer needed) @z-1/l43200
   2902.75  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing)
-  2902.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2902.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   2910.75  event  CabinSecured(landing) played: CabinSecured(landing)#ip (no answer needed) @z-1/l43200
   2910.75  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  2910.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2910.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3300.75  state  Approach, cabin secured | Approach | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3300.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3300.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3630.75  note   touchdown (on ground)
   3630.75  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3630.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3630.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3650.75  out    play AfterLanding
   3650.75  event  AfterLanding playing: AfterLanding @z-1/l43200
   3650.75  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now AfterLanding
-  3650.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3650.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3658.75  event  AfterLanding played: AfterLanding @z-1/l43200
   3658.75  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3658.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3658.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3800.75  out    play DisarmDoors
   3800.75  event  DisarmDoors playing: DisarmDoors @z-1/l43200
   3800.75  state  At the stand | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DisarmDoors
-  3800.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3800.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3808.75  event  DisarmDoors played: DisarmDoors @z-1/l43200
   3808.75  state  At the stand | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3808.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3808.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3970.75  svc    Airside Services deboards the passengers
   3970.75  out    music on
   3970.75  out    play DeboardingStarted
   3970.75  event  DeboardingStarted playing: DeboardingStarted @z-1/l43200
   3970.75  state  Deboarding | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingStarted
-  3970.75  next   DeboardingComplete in 2:58 | CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3970.75  next   DeboardingComplete in 2:58 | CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   3978.75  event  DeboardingStarted played: DeboardingStarted @z-1/l43200
   3978.75  state  Deboarding | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3978.75  next   DeboardingComplete in 2:50 | CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  3978.75  next   DeboardingComplete in 2:50 | CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   4056.75  svc    Airside Services: deboarding complete
   4056.75  out    music off
   4056.75  out    play DeboardingComplete
   4056.75  event  DeboardingComplete playing: DeboardingComplete @z-1/l43200
   4056.75  state  Deboarding complete | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingComplete
-  4056.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  4056.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   4064.75  event  DeboardingComplete played: DeboardingComplete @z-1/l43200
   4064.75  state  Deboarding complete | PreFlight | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  4064.75  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  4064.75  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down
   4065.00  note   flight complete: a new SimBrief OFP from this airport starts the next flight (Turnaround is off)
   4065.00  state  Flight complete | PreFlight | pack locked | took off | flight complete | boarding -1.00..-1.00 | attempt 1 | now -
-  4065.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down | Next flight with a new SimBrief OFP from this airport (or switch on Settings > Announcements > Turnaround)
+  4065.00  next   CrewTakeSeats (landing) on a NO SMOKING (CHIME) flick or the gear down | Next flight with a new SimBrief OFP from this airport (or switch on Settings > Announcements > Turnaround)
 --- log ---
-INFO  purser: cabin call: the aircraft's turnaround service runs the boarding
+INFO  purser: cabin call: a cabin call doesn't start boarding; load the aircraft on the EFB or flick NO SMOKING (CHIME) twice
+INFO  purser: NO SMOKING (CHIME) flick: the aircraft's turnaround service leads the boarding
 INFO  purser: boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
@@ -181,7 +182,7 @@ INFO  purser: ArmDoors playing: ArmDoors
 INFO  purser: the aircraft is moving: the safety briefing follows in about 22 s
 INFO  purser: PreSafetyBriefing playing: PreSafetyBriefing
 INFO  purser: SafetyBriefing playing: SafetyBriefing
-INFO  purser: taxiing (a cabin call is now the line-up signal)
+INFO  purser: taxiing (a NO SMOKING flick is now the line-up signal)
 INFO  purser: CabinSecured (takeoff) queued: cabin calling: no answer needed
 INFO  purser: line-up signal (landing lights ON)
 INFO  purser: CrewTakeSeats (takeoff) playing: CrewTakeSeats(takeoff)

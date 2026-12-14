@@ -1,13 +1,13 @@
 /// @file
-/// Silencing and watching an aircraft's own FMOD sound events (VP_SPEC § 4.7,
-/// D-32): the LevelUp 737 plays its cabin crew announcements as FMOD Studio
-/// events that no dataref can switch off. X-Plane shares its FMOD Studio
-/// system with plugins (`XPLMGetFMODStudio`); this class mutes every instance
-/// of the listed events through it and reports whether a watched event plays.
+/// Silences and monitors an aircraft's own FMOD Studio sound events
+/// (docs/VP_SPEC.md § 4.7, D-32; docs/ARCHITECTURE.md § 4 rule 9).
 ///
-/// Pure C++: the FMOD functions come in a table (`FmodApi`) that
-/// `src/sim/fmod_studio.cpp` fills at runtime, so no FMOD header or library
-/// is part of the build, and tests can pass their own.
+/// The LevelUp 737 plays cabin crew announcements as FMOD Studio events that
+/// no dataref can switch off. X-Plane shares its FMOD Studio system with
+/// plugins (`XPLMGetFMODStudio`); this class mutes matching event instances
+/// through a runtime-loaded C function table (`FmodApi`, populated by
+/// `src/sim/fmod_studio.cpp`), keeping FMOD headers and libraries out of the
+/// build and allowing unit tests to inject fakes.
 #pragma once
 
 #include <string>
@@ -15,8 +15,8 @@
 
 namespace xn {
 
-/// The few FMOD Studio C functions Xnounce calls, with opaque handles. The
-/// return value is FMOD's result code: 0 is OK.
+/// Minimal FMOD Studio C function table using opaque handles.
+/// Each function returns an `FMOD_RESULT` code (`0 == FMOD_OK`).
 struct FmodApi {
   void* system = nullptr;
   int (*getEvent)(void* system, const char* path, void** description) = nullptr;
@@ -33,36 +33,37 @@ struct FmodApi {
 
 class FmodEvents {
  public:
-  /// FMOD's result codes Xnounce tells apart.
-  static constexpr int kOk = 0;
-  static constexpr int kInvalidHandle = 30;
-  static constexpr int kEventNotFound = 74;
+  /// Subset of `FMOD_RESULT` codes handled explicitly.
+  static constexpr int kOk = 0;              ///< FMOD_OK
+  static constexpr int kInvalidHandle = 30;  ///< FMOD_ERR_INVALID_HANDLE
+  static constexpr int kEventNotFound = 74;  ///< FMOD_ERR_EVENT_NOTFOUND
 
-  /// @param muted Event paths silenced while `tick` is asked to mute.
-  /// @param watched Event paths that only count as the aircraft speaking.
+  /// @param muted Event paths silenced whenever `tick()` is called with `mute
+  /// == true`.
+  /// @param watched Event paths observed only to detect aircraft speech.
   FmodEvents(FmodApi api, std::vector<std::string> muted,
              std::vector<std::string> watched);
 
-  /// Once per frame at time `t` (seconds). Looks up the events the loaded
-  /// banks don't have yet every few seconds, mutes every instance of the
-  /// muted events when `mute` is true (and gives back the ones it muted when
-  /// it turns false), and notes which events play.
+  /// Updates event lookups, muting, and playback state. Main thread only, once
+  /// per frame. Unresolved events are retried periodically; turning `mute` off
+  /// restores volume on previously silenced instances.
+  /// @param t Monotonic time in seconds.
   void tick(double t, bool mute);
-  /// A watched event, or an unmuted listed one, is playing: the aircraft is
-  /// speaking.
+  /// True when any watched event, or any unmuted listed event, is sounding.
   bool aircraftSpeaking() const { return speaking_; }
-  /// Gives every instance it muted its volume back.
+  /// Restores volume to 1.0 on every instance this object muted.
   void restore();
-  /// The sound banks are being rebuilt: every handle is void.
+  /// Drops all cached handles without calling FMOD (used when sound banks
+  /// unload).
   void forget();
 
-  /// Usable: the table is complete and FMOD hasn't failed.
+  /// True when the API table is complete and FMOD has not hit the error limit.
   bool ready() const { return api_.complete() && !failed_; }
-  /// How many of the muted events the loaded banks have.
+  /// Number of configured muted events resolved in the currently loaded banks.
   int mutedFound() const;
-  /// Why it stopped working, or empty.
+  /// Failure reason after `ready()` turns false, or empty.
   const std::string& why() const { return why_; }
-  /// A line for the log, once, when something changed worth saying.
+  /// Consumes and returns a one-shot log message when status changes, or empty.
   std::string takeNote();
 
  private:
@@ -70,7 +71,7 @@ class FmodEvents {
     std::string path;
     bool mute = false;
     void* description = nullptr;
-    std::vector<void*> silenced;  ///< Instances this class set to 0.
+    std::vector<void*> silenced;  // Instances whose volume we forced to 0.
   };
   void lookUp(double t);
   bool check(int result, Event& e, const char* what);
@@ -78,7 +79,7 @@ class FmodEvents {
 
   FmodApi api_;
   std::vector<Event> events_;
-  double nextLookup_ = -1;
+  double nextLookup_ = -1;  // Seconds; -1 triggers lookup on the next tick.
   bool speaking_ = false;
   bool failed_ = false;
   int errors_ = 0;

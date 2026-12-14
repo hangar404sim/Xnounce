@@ -1,20 +1,21 @@
 # power: a transfer leaves the announcement playing, a loss drops it (Run1(XN), D-13)
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    25.25  note   boarding started (doors open), complete in 22:37
-    25.25  out    music on
-    25.25  state  Boarding | PreFlight | boarding 25.25..1382.80 | attempt 1 | now -
-    25.25  next   BoardingWelcome in 0:39 | BoardingComplete in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    65.25  out    play BoardingWelcome
-    65.25  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-    65.25  state  Boarding | PreFlight | boarding 25.25..1382.80 | attempt 1 | now BoardingWelcome
-    65.25  next   BoardingWelcome in 5:07 | BoardingComplete in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    80.50  out    music off
-    80.50  out    stop
-    80.50  event  BoardingWelcome power lost: BoardingWelcome @z-1/l43200
-    80.50  state  Boarding | PreFlight | boarding 25.25..1382.80 | attempt 1 | now -
-    80.50  next   BoardingWelcome in 4:51 | BoardingComplete in 21:42 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    81.50  out    music on
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    18.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    18.50  out    music on
+    18.50  state  Boarding | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    18.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    58.50  out    play BoardingWelcome
+    58.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    58.50  state  Boarding | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+    58.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    73.75  out    music off
+    73.75  out    stop
+    73.75  event  BoardingWelcome power lost: BoardingWelcome @z-1/l43200
+    73.75  state  Boarding | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    73.75  next   BoardingWelcome in 4:51 | BoardingComplete, doors close in 21:42 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    74.75  out    music on
 --- log ---
-INFO  purser: boarding started (doors open), complete in 22:37
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
 INFO  purser: BoardingWelcome playing: BoardingWelcome

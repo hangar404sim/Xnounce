@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/app/pack_service.h`; the interface is documented there.
 #include "app/pack_service.h"
 
 #include <algorithm>
@@ -65,8 +63,8 @@ bool PackService::poll(const std::function<void()>& beforeSwap) {
     lib = std::move(scanResult_);
   }
   if (!lib) return false;
-  // The built-in airline table, with the user's AirlinePacks/airlines.tsv in
-  // front of it.
+  // User entries are prepended so AirlinePacks/airlines.tsv overrides the
+  // built-in table.
   airlines_ = AirlineTable::builtin();
   const std::string userTable = readTextFile(packsDir_ + "airlines.tsv");
   if (!userTable.empty()) airlines_.prepend(AirlineTable::parse(userTable));

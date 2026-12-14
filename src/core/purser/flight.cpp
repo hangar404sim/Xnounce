@@ -1,7 +1,7 @@
 /// @file
-/// From takeoff to the landing calls: AfterTakeoff, the seatbelt sign,
-/// CabinService, DescentStarted and the calls before landing (VP_SPEC § 4.1;
-/// D-24, D-25).
+/// Airborne phase: AfterTakeoff, seatbelt signs, CabinService, DescentStarted,
+/// and landing calls (docs/VP_SPEC.md § 4.1; D-24, D-25). Pilot signals live
+/// in `signals.cpp`.
 #include <cmath>
 
 #include "core/log.h"
@@ -16,11 +16,8 @@ void Purser::flight(const SimState& s, const Settings& set) {
   if (!f_.takeoff) return;
   const bool airborne = !s.onGround;
 
-  // D-25: a flick in the climb means "crew may leave their seats". In the
-  // descent it is the seats signal instead.
-  const bool climbFlick =
-      flick_ && airborne && f_.flown && !f_.afterTakeoff && !f_.descentEntered;
-  if (climbFlick) signalAfterTakeoff(s, "NO SMOKING flick");
+  // AfterTakeoff follows climb entry, or fires immediately on a NO SMOKING
+  // flick in onFlick() (docs/VP_SPEC.md (D-25)).
   if (!f_.climbEntered && airborne &&
       (phase_ == Phase::Climb || phase_ == Phase::Cruise ||
        (estimating_ && s.aglFt > 1500))) {
@@ -42,6 +39,8 @@ void Purser::flight(const SimState& s, const Settings& set) {
       if (s.t - f_.beltChangedAt >= set.seatbeltDebounce) {
         f_.beltState = s.seatbelt;
         f_.beltPending = false;
+        // Hold early seatbelt calls behind AfterTakeoff so they do not play
+        // first.
         const double after = f_.afterTakeoff ? 0
                                              : (f_.afterTakeoffDue >= 0
                                                     ? f_.afterTakeoffDue + 0.1
@@ -108,7 +107,8 @@ void Purser::flight(const SimState& s, const Settings& set) {
                                      ? std::min<double>(d, set.expediteSeconds)
                                      : d);
   }
-  // D-24: the landing CabinSecured comes in the approach window.
+  // Landing CabinSecured requires the approach window
+  // (docs/VP_SPEC.md (D-24)).
   const bool window =
       airborne &&
       (phase_ == Phase::Approach || s.aglFt < set.landingReadyAglFt ||
@@ -120,16 +120,11 @@ void Purser::flight(const SimState& s, const Settings& set) {
     f_.forceLandingCalls = false;
     enqueue(AnnType::CabinSecured, CallContext::Landing, ExpireLandingWindow);
   }
+  // Gear-down seats-for-landing signal; the NO SMOKING flick path is in
+  // onFlick() (docs/VP_SPEC.md (D-24)).
   if (f_.descentEntered && airborne && !f_.seatsLanding &&
-      !f_.landingCallsQueued) {
-    if (flick_)
-      signalSeatsLanding(s, set, "NO SMOKING flick");
-    else if (s.gearLeverDown == 1)
-      signalSeatsLanding(s, set, "gear down");
-  } else if (flick_ && !climbFlick && airborne && f_.flown &&
-             !f_.descentEntered) {
-    logInfo("purser: NO SMOKING flick in cruise: nothing to signal");
-  }
+      !f_.landingCallsQueued && s.gearLeverDown == 1)
+    signalSeatsLanding(s, set, "gear down");
   if (f_.landingSecuredQueued && f_.seatsLanding && !f_.landingCallsQueued &&
       airborne && s.aglFt > set.landingDropAglFt) {
     f_.landingCallsQueued = true;
@@ -141,7 +136,8 @@ void Purser::flight(const SimState& s, const Settings& set) {
   if (phase_ == Phase::GA && prevPhase_ != Phase::GA) {
     logInfo("purser: go-around: pending landing calls dropped");
     dropWhere(ExpireLandingWindow, Outcome::Expired);
-    // Nothing repeats after a go-around (§ 4.1).
+    // Cabin remains secured across a go-around; suppress repeat landing calls
+    // (docs/VP_SPEC.md § 4.1).
     if (f_.landingSecuredQueued) f_.landingCallsQueued = true;
   }
 }

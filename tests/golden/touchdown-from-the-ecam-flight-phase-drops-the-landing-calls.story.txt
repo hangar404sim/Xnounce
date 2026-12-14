@@ -1,6 +1,6 @@
 # touchdown from the ECAM flight phase drops the landing calls
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
     10.25  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
     10.25  next   CabinSecured (landing), when the cabin check ends, in the approach or below the ready height in 2:16
    146.75  out    chime

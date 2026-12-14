@@ -1,7 +1,6 @@
 /// @file
-/// The window: the panel in an X-Plane window through ImgWindow, with Panel
-/// Graphics on X-Plane 12.4.4 and later and OpenGL before. Pop-out and VR come
-/// from ImgWindow.
+/// X-Plane floating window host via ImgWindow (Panel Graphics on X-Plane
+/// 12.4.4+, OpenGL earlier; pop-out and VR provided by ImgWindow).
 #pragma once
 
 #include <functional>
@@ -17,9 +16,11 @@ void setModelProvider(std::function<UiModel*()> provider);
 void showWindow(bool show);
 void toggleWindow();
 bool windowVisible();
-void destroyWindow();  ///< Saves the window's geometry first.
-/// Drops ImgWindow's atlas textures while XPLM is still valid (in
-/// XPluginDisable), so no static destructor calls into X-Plane.
+/// Saves window geometry and visibility, then destroys the ImgWindow.
+void destroyWindow();
+/// Destroys the window and releases ImgWindow's shared font atlas while XPLM
+/// is still valid (called from XPluginDisable), preventing static destructors
+/// from calling into X-Plane (docs/ARCHITECTURE.md § 4).
 void shutdownUi();
 
 }  // namespace xn::ui

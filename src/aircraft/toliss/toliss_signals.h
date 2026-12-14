@@ -41,7 +41,7 @@ float acpKnobVolume(float raw);
 /// the dataref is missing.
 constexpr float kUnknownLever = -9.0f;
 
-/// The cues the purser cross-checks (VP_SPEC § 4.2).
+/// Cross-check cues for the purser (docs/VP_SPEC.md § 4.2).
 /// @param ecamPhase `AirbusFBW/ECAMFlightPhase`, or -1.
 /// @param qpacPhase `AirbusFBW/QPACFlightPhase`, or -1.
 /// @param throttleMax Highest entry of `AirbusFBW/throttle_input`, or

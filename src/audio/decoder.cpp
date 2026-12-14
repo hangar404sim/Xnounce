@@ -1,7 +1,7 @@
-/// @file
-/// Implements `src/audio/decoder.h`; the interface is documented there.
 #include "audio/decoder.h"
 
+// Suppress unused static callback warnings from vorbisfile.h; we supply custom
+// FILE* callbacks so UTF-8 paths work consistently on Windows.
 #define OV_EXCLUDE_STATIC_CALLBACKS
 #include <vorbis/vorbisfile.h>
 
@@ -42,6 +42,33 @@ struct FileCloser {
   }
 };
 
+// Second-order low-pass biquad (Direct Form I) for decimation anti-aliasing,
+// using the RBJ Audio EQ Cookbook formulas
+// (https://www.w3.org/TR/audio-eq-cookbook/).
+struct LowPass2 {
+  double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+  double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  LowPass2(double fc, double rate, double q) {
+    const double w0 = 2 * 3.14159265358979323846 * fc / rate;
+    const double cw = std::cos(w0), al = std::sin(w0) / (2 * q);
+    const double a0 = 1 + al;
+    b0 = (1 - cw) / 2 / a0;
+    b1 = (1 - cw) / a0;
+    b2 = b0;
+    a1 = -2 * cw / a0;
+    a2 = (1 - al) / a0;
+  }
+  double run(double x) {
+    double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    if (std::fabs(y) < 1e-12) y = 0;  // Flush subnormals during silence.
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    return y;
+  }
+};
+
 }  // namespace
 
 DecodeResult decodeOgg(const std::string& utf8Path, const DecodeLimits& lim) {
@@ -69,7 +96,8 @@ DecodeResult decodeOgg(const std::string& utf8Path, const DecodeLimits& lim) {
     return r;
   }
   OggVorbis_File vf;
-  ov_callbacks cb{readCb, seekCb, nullptr, tellCb};  // the file is closed here
+  // close_func is null because unique_ptr<FILE> owns closing the stream.
+  ov_callbacks cb{readCb, seekCb, nullptr, tellCb};
   if (ov_open_callbacks(file.get(), &vf, nullptr, 0, cb) != 0) {
     r.error = "not an Ogg Vorbis file";
     return r;
@@ -90,20 +118,34 @@ DecodeResult decodeOgg(const std::string& utf8Path, const DecodeLimits& lim) {
   const ogg_int64_t total = ov_pcm_total(&vf, -1);
   const double maxSamples = lim.maxSeconds * rate;
   if (total > 0 && static_cast<double>(total) > maxSamples) {
-    r.error = "longer than the limit";
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "longer than the limit of %.0f min",
+                  lim.maxSeconds / 60);
+    r.error = buf;
     return r;
   }
 
+  // Integer decimation by `step` behind a 4th-order Butterworth low-pass at
+  // 45% of the new sample rate (90% of the new Nyquist). Cascaded biquad Q
+  // factors are 1/(2 cos(pi/8)) ≈ 0.5412 and 1/(2 cos(3*pi/8)) ≈ 1.3066.
+  const int step = lim.maxOutRate > 0 && rate > lim.maxOutRate
+                       ? (rate + lim.maxOutRate - 1) / lim.maxOutRate
+                       : 1;
+  const double outRate = static_cast<double>(rate) / step;
+  LowPass2 lp1(0.45 * outRate, rate, 0.5412), lp2(0.45 * outRate, rate, 1.3066);
+  int phase = 0;
+
   auto pcm = std::make_shared<PcmBuffer>();
-  pcm->rate = rate;
-  if (total > 0) pcm->samples.reserve(static_cast<size_t>(total));
+  pcm->rate = rate / step;
+  if (total > 0) pcm->samples.reserve(static_cast<size_t>(total / step + 1));
   int section = 0;
   int holes = 0;
   while (true) {
     float** data = nullptr;
     const long n = ov_read_float(&vf, &data, 4096, &section);
     if (n == 0) break;
-    if (n == OV_HOLE) {  // a gap the decoder recovers from
+    if (n ==
+        OV_HOLE) {  // Recoverable bitstream gap; cap retries on corrupt files.
       if (++holes > 100) {
         r.error = "stream too damaged";
         return r;
@@ -121,10 +163,15 @@ DecodeResult decodeOgg(const std::string& utf8Path, const DecodeLimits& lim) {
       for (int c = 0; c < ch; ++c) mix += data[c][k];
       mix /= static_cast<float>(ch);
       if (!std::isfinite(mix)) mix = 0;
+      if (step > 1) {
+        mix = static_cast<float>(lp2.run(lp1.run(mix)));
+        if (++phase < step) continue;
+        phase = 0;
+      }
       mix = std::clamp(mix, -1.0f, 1.0f);
       pcm->samples.push_back(static_cast<int16_t>(std::lrint(mix * 32767.0f)));
     }
-    if (static_cast<double>(pcm->samples.size()) > maxSamples) {
+    if (static_cast<double>(pcm->samples.size()) * step > maxSamples) {
       r.error = "longer than the limit";
       return r;
     }
@@ -159,8 +206,8 @@ DecodeResult decodeWavBytes(const std::vector<uint8_t>& b,
     r.error = "not a WAV file";
     return r;
   }
-  // Walk the chunks: "fmt " says how the samples are stored, "data" holds
-  // them. Each chunk is padded to an even size.
+  // Scan RIFF chunks for "fmt " and "data"; RIFF pads odd-sized chunks by 1
+  // byte.
   int format = 0, channels = 0, bits = 0;
   uint32_t rate = 0;
   size_t dataAt = 0, dataBytes = 0;
@@ -169,7 +216,8 @@ DecodeResult decodeWavBytes(const std::vector<uint8_t>& b,
     const uint32_t size = le32(b, at + 4);
     const size_t body = at + 8;
     if (size > b.size() - body) {
-      // A data chunk cut short at the end of the file still plays.
+      // Accept a truncated trailing "data" chunk rather than rejecting the
+      // file.
       if (std::memcmp(b.data() + at, "data", 4) == 0) {
         dataAt = body;
         dataBytes = b.size() - body;
@@ -225,6 +273,7 @@ DecodeResult decodeWavBytes(const std::vector<uint8_t>& b,
     for (int c = 0; c < channels; ++c) {
       const size_t at =
           dataAt + f * frameBytes + static_cast<size_t>(c) * (bits / 8);
+      // 8-bit WAV PCM is unsigned [0, 255] centered at 128.
       sum += bits == 16 ? static_cast<int16_t>(le16(b, at))
                         : (static_cast<long>(b[at]) - 128) * 256;
     }

@@ -10,15 +10,15 @@
 
 namespace xn::toliss {
 
-/// The `[toliss]` section of `Xnounce.ini` and the Airbus rows of
-/// `[boarding]`. Which index or dataref each value selects is listed in
-/// docs/aircraft/toliss.md.
+/// Settings stored in the `[toliss]` section of `Xnounce.ini`. Which index or
+/// dataref each value selects is listed in docs/aircraft/toliss.md § 4.
 struct Options {
   /// Index of the PA reception knob in the ACP arrays.
   int acpPaIndex = 15;
-  /// Index of the CAB (interphone) reception knob.
+  /// Index of the CAB (interphone) reception knob in the ACP arrays.
   int acpCabIndex = 6;
-  /// The camera is in the cabin when it is this far aft of the eye point.
+  /// Camera distance aft of the pilot's eye point (m) that counts as in the
+  /// cabin.
   float cabinViewAftM = 2.5f;
   /// A thrust lever at or above this is takeoff thrust (0.88 is FLX/MCT).
   float throttleFlxDetent = 0.85f;
@@ -29,11 +29,6 @@ struct Options {
   int strobeSwitchIndex = 7;
   /// Dataref of the ISCS "Ovrd XP Int/Ext Vol" switch. Empty: not known.
   std::string volumeOverrideRef;
-
-  /// Boarding lead and default seats per type (VP_SPEC § 4.1a).
-  BoardingLead a319{30, 34, 144};
-  BoardingLead a320{30, 37, 180};
-  BoardingLead a321{34, 40, 220};
 };
 
 /// The definitions of these settings, bound to `o`.

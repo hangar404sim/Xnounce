@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/sim/loaded_aircraft.h`; the interface is documented there.
 #include "sim/loaded_aircraft.h"
 
 #include <XPLMPlanes.h>
@@ -22,7 +20,7 @@ std::string lastPathPart(std::string p) {
 LoadedAircraft readLoadedAircraft() {
   LoadedAircraft ac;
   char file[512] = {}, path[2048] = {};
-  XPLMGetNthAircraftModel(0, file, path);
+  XPLMGetNthAircraftModel(0, file, path);  // Index 0 is the user's aircraft.
   ac.acfFile = cleanCString(file, sizeof(file));
   ac.acfPath = cleanCString(path, sizeof(path));
   const size_t cut = ac.acfPath.find_last_of("/\\");

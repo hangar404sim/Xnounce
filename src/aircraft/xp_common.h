@@ -20,18 +20,17 @@ class XpCommon {
   XpCommon(const XpCommon&) = delete;  // `refs_` points into this object
   XpCommon& operator=(const XpCommon&) = delete;
 
-  /// Looks the datarefs up again. Call it when an aircraft activates.
-  /// Returns the names that are missing.
+  /// Resolves all datarefs (call on aircraft activation) and returns the names
+  /// of any that are missing.
   std::vector<std::string> resolve();
-  /// Starts a new snapshot.
-  /// @param dt Seconds since the last tick. The purser clock advances by it
-  ///        unless the sim is paused.
-  /// @param cabin The loaded aircraft's cabin
-  ///        (`AircraftModule::cabinGeometry`): where the cockpit ends.
+  /// Reads a new snapshot of standard X-Plane values.
+  /// @param dt Seconds since the last tick. Advances the purser clock unless
+  ///        the sim is paused, in replay, or `dt` is out of range (0, 10).
+  /// @param cabin Loaded aircraft's cabin geometry
+  ///        (`AircraftModule::cabinGeometry`).
   SimState read(float dt, const CabinGeometry& cabin);
 
  private:
-  /// Fills the camera's place in the aircraft (`SimState::cameraAftM`...).
   void readCamera(SimState& s) const;
 
   double clock_ = 0;
@@ -60,9 +59,9 @@ class XpCommon {
   DataRef external_{"sim/graphics/view/view_is_external"};
   DataRef headZ_{"sim/graphics/view/pilots_head_z"};
   DataRef eyeZ_{"sim/aircraft/view/acf_peZ"};
-  // X-Plane's camera and the aircraft's place and attitude, for the camera
-  // in the aircraft's axes. A camera plugin (X-Camera) moves the camera
-  // without moving `pilots_head_z` (Run1(XN)).
+  // World-space camera and aircraft pose, used to compute the camera position
+  // in body axes. Camera plugins such as X-Camera move view_x/y/z without
+  // updating pilots_head_z.
   DataRef viewX_{"sim/graphics/view/view_x"};
   DataRef viewY_{"sim/graphics/view/view_y"};
   DataRef viewZ_{"sim/graphics/view/view_z"};
@@ -77,9 +76,9 @@ class XpCommon {
   std::vector<DataRef*> refs_;
 };
 
-/// True when a dataref holds a value other than zero.
+/// True when `r` resolves to a float with magnitude > 0.01 (false if missing).
 bool truthy(const DataRef& r);
-/// Limits a value to 0…1. Not-a-number becomes 0.
+/// Clamps `v` to [0, 1], mapping non-finite values (NaN, infinity) to 0.
 float clamp01(float v);
 
 }  // namespace xn

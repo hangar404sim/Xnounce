@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/aircraft_type.h`; the interface is documented there.
 #include "core/aircraft_type.h"
 
 #include <cctype>
@@ -18,12 +16,12 @@ bool isAircraftTypeTag(std::string_view tag) {
   auto alnum = [&](size_t k) {
     return k < n && std::isalnum(static_cast<unsigned char>(t[k]));
   };
-  // A letter, two digits and an optional letter or digit: A320, A21N, B38M,
+  // Standard Airbus, Boeing, and Embraer ICAO designators: A320, A21N, B38M,
   // E75L.
   if ((t[0] == 'A' || t[0] == 'B' || t[0] == 'E') && digit(1) && digit(2) &&
       (n == 3 || alnum(3)))
     return true;
-  // Designators that don't follow that pattern.
+  // Common ICAO designators outside the [ABE]dd pattern above.
   static const char* prefixes[] = {"CRJ", "DH8", "AT4",  "AT7", "BCS", "MD8",
                                    "MD9", "MD1", "C919", "SU9", "A3ST"};
   for (const char* p : prefixes)

@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/sim/simbrief_source.h`; the interface is documented there.
 #include "sim/simbrief_source.h"
 
 #include <XPLMNavigation.h>
@@ -10,13 +8,14 @@
 namespace xn {
 
 namespace {
-constexpr double kResolveEvery =
-    10.0;  // how often to look for the hub while it is missing
-}
+// Seconds between probe attempts while simbrief_hub is not yet loaded.
+constexpr double kResolveEvery = 10.0;
+}  // namespace
 
 SimbriefSource::SimbriefSource() {
-  refs_ = {&seqno_,  &stale_, &estOut_, &airline_, &flightNo_,
-           &origin_, &dest_,  &pax_,    &maxPax_,  &acIcao_};
+  refs_ = {&seqno_,    &stale_,   &estOut_, &airline_, &flightNo_,
+           &origin_,   &dest_,    &pax_,    &maxPax_,  &acIcao_,
+           &fuelRamp_, &freight_, &units_};
 }
 
 void SimbriefSource::reset() {
@@ -60,6 +59,9 @@ bool SimbriefSource::poll(double now) {
     t.paxCount = pax_.getString(16);
     t.maxPassengers = maxPax_.getString(16);
     t.aircraftIcao = acIcao_.getString(16);
+    t.fuelPlanRamp = fuelRamp_.getString(16);
+    t.freight = freight_.getString(16);
+    t.units = units_.getString(8);
   }
   text_ = t;
   return true;
@@ -70,7 +72,7 @@ bool SimbriefSource::findAirport(const std::string& icao, double nearLat,
   const std::string id = toUpper(trim(icao));
   if (id.size() < 3 || id.size() > 7) return false;
   float la = static_cast<float>(nearLat), lo = static_cast<float>(nearLon);
-  // X-Plane matches fragments of the code; check that it is exact.
+  // XPLMFindNavAid treats the ID as a fragment, so verify an exact match below.
   const XPLMNavRef ref =
       XPLMFindNavAid(nullptr, id.c_str(), &la, &lo, nullptr, xplm_Nav_Airport);
   if (ref == XPLM_NAV_NOT_FOUND) return false;

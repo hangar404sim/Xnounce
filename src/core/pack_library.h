@@ -1,6 +1,6 @@
 /// @file
-/// Finding the Airline Packs on disk (VP_SPEC § 1.1, § 1.2). Filesystem only:
-/// it runs on the scan worker.
+/// Finding the Airline Packs on disk (docs/VP_SPEC.md § 1.1, § 1.2).
+/// Filesystem only: it runs on the scan worker.
 #pragma once
 
 #include <atomic>
@@ -23,9 +23,12 @@ struct Pack {
 
   bool isDefault() const;
   int countOf(AnnType t) const;
-  /// The announcement types the pack has no file for, in Fenix order
-  /// (VP_SPEC § 1.4).
+  /// Required announcement types the pack has no file for (excluding optional
+  /// Universal Announcer types), in Fenix order (docs/VP_SPEC.md § 1.4, § 2).
   std::vector<AnnType> missingTypes() const;
+  /// Variants available for session selection: all numbered variants on
+  /// playable files, plus 0 when untagged files compete with numbered ones or
+  /// no numbered variants exist (docs/VP_SPEC.md § 3.4, D-27).
   std::vector<int> variantChoices() const;
   std::vector<std::string> customTypes() const;
 };

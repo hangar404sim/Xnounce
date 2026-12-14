@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_signals.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_signals.h"
 
 #include <algorithm>
@@ -51,8 +48,7 @@ std::optional<Phase> Signals::phase(int raw, const SimState& s) const {
 }
 
 void Signals::apply(const Raw& r, SimState& s) {
-  // The flight: airborne once above 50 ft, over when parked with the engines
-  // off. That is when the FMC's phase 0 means "after the flight".
+  // Track airborne history so FMC phase 0 can distinguish PreFlight from Done.
   if (!s.onGround && s.aglFt > 50) flown_ = true;
   if (s.onGround && s.enginesRunning == 0 && s.gsKt < 1) flown_ = false;
 
@@ -62,9 +58,8 @@ void Signals::apply(const Raw& r, SimState& s) {
   }
   if (r.cruiseAlt > 0) s.cruiseAltFt = r.cruiseAlt;
 
-  // Signs. The seatbelt light follows the switch and, at AUTO, the aircraft's
-  // own logic. NO SMOKING has no light of its own: at AUTO it is lit with the
-  // gear lever down, as on the aircraft.
+  // Prefer the aircraft's seatbelt light over the switch; NO SMOKING has no
+  // light dataref, so mirror the aircraft's AUTO-with-gear-down logic.
   if (r.seatbeltLight >= 0)
     s.seatbelt = r.seatbeltLight > 0;
   else if (r.seatbeltSwitch >= 0)
@@ -86,7 +81,7 @@ void Signals::apply(const Raw& r, SimState& s) {
   if (r.parkBrake >= 0) s.parkBrake = r.parkBrake > 0;
   if (r.chocks >= 0) s.chocks = r.chocks > 0;
 
-  // Doors. The 737 has no slides to report.
+  // The 737NG does not model door slides.
   s.doorCount = static_cast<int>(r.doors.size());
   for (size_t k = 0; k < r.doors.size(); ++k) {
     const float d = std::clamp(r.doors[k], 0.0f, 1.0f);
@@ -97,27 +92,37 @@ void Signals::apply(const Raw& r, SimState& s) {
   s.slidesArmed = false;
 
   if (r.pax >= 0) s.pax = r.pax;
+  // Combine passenger count and cargo mass into one scalar for payload-change
+  // detection; only changes matter, not units (docs/VP_SPEC.md § 4.1a).
+  const bool cargoKnown = r.cargo1 >= 0 || r.cargo2 >= 0;
+  if (cargoKnown)
+    s.cargoKg = std::max(0.0f, r.cargo1) + std::max(0.0f, r.cargo2);
+  if (r.pax >= 0 || cargoKnown)
+    s.payload =
+        static_cast<float>(std::max(0, r.pax)) + std::max(0.0f, s.cargoKg);
   if (r.bus1 >= 0 || r.bus2 >= 0) {
     s.acPower = r.bus1 == 1 || r.bus2 == 1;
     const int a = busSource(r.bus1, r.genOff1, r.apuBus1);
     const int b = busSource(r.bus2, r.genOff2, r.apuBus2);
+    // Pack both bus sources (0..3 each) into one change-detectable ID.
     s.acSource = a < 0 || b < 0 ? -1 : a * 10 + b;
   }
   if (r.masks >= 0) s.paxMasks = r.masks > 0;
   if (r.cockpitDoor >= 0) s.cockpitDoor = std::clamp(r.cockpitDoor, 0.0f, 1.0f);
-  // The cockpit doesn't take the cabin's interphone call on the 737 (D-33):
-  // `interphoneOn` stays off.
+  // The 737 cockpit cannot answer the cabin interphone (docs/VP_SPEC.md,
+  // D-33), so interphoneOn stays false.
   if (r.paMic >= 0) {
-    // PA selected: the cockpit hears the PA at Xnounce's PA volume (§ 4.5).
+    // PA selected: cockpit hears the PA at Xnounce's PA volume
+    // (docs/VP_SPEC.md § 4.5).
     s.paListen = r.paMic > 0;
     s.paListenVol = s.paListen ? 1.0f : 0.0f;
   }
-  // The captain's message counts down its seconds (VP_SPEC § 4.7).
+  // Captain's message timer counts down in seconds (docs/VP_SPEC.md § 4.7).
   if (r.msgPlaying >= 0) s.aircraftPaPlaying = r.msgPlaying > 0.05f ? 1 : 0;
 
-  // Cross-checks (VP_SPEC § 4.2): TO/GA engaged on the ground is takeoff
-  // power; the air/ground sensor and the FMOD "landed" flag give lift-off
-  // and touchdown.
+  // Cross-check cues (docs/VP_SPEC.md § 4.2): TO/GA on the ground gives
+  // takeoff power; air/ground sensor and FMOD landed flag give lift-off and
+  // touchdown.
   AircraftCues c;
   // In the air, phase 0 is no opinion: the purser's own estimate decides.
   c.phaseKnown = r.flightPhase > 0 || (r.flightPhase == 0 && s.onGround);
@@ -146,6 +151,9 @@ void AirsideFollow::update(int state, int noSmoking, int option, int pax,
   }
   out_.state = state;
   out_.running = state >= 1;
+  // States 1-2 before boarding starts are turnaround prep (cleaning, catering,
+  // cargo, fuel).
+  out_.preparing = state >= 1 && state <= 2 && !out_.boardingStarted;
   if (state >= 1 && state <= 2 && noSmoking == 0) sawOff_ = true;
   if (state == 2 && !out_.boardingStarted) {
     const char* why = nullptr;
@@ -159,12 +167,14 @@ void AirsideFollow::update(int state, int noSmoking, int option, int pax,
       firstPax_ = pax;
     if (why) {
       out_.boardingStarted = true;
+      out_.preparing = false;
       note_ =
           std::string("Airside Services boards the passengers (") + why + ")";
     }
   }
   if (state == 3 && !out_.boardingComplete) {
     out_.boardingStarted = out_.boardingComplete = true;
+    out_.preparing = false;
     note_ = "Airside Services: the aircraft is loaded";
   }
   if (state == 7 && !out_.deboardingStarted) {
@@ -176,7 +186,7 @@ void AirsideFollow::update(int state, int noSmoking, int option, int pax,
     note_ = "Airside Services: deboarding complete";
   }
 
-  // What it waits for, for the timeline.
+  // Human-readable waiting prompt for the timeline UI.
   out_.stage.clear();
   if (state == 2 && !out_.boardingStarted)
     out_.stage = option == 1
@@ -193,6 +203,10 @@ std::string AirsideFollow::takeNote() {
   std::string n;
   std::swap(n, note_);
   return n;
+}
+
+void upgradeTraceState(SimState& s) {
+  if (s.payload < 0 && s.pax >= 0) s.payload = static_cast<float>(s.pax);
 }
 
 }  // namespace xn::zibo737

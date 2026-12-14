@@ -1,5 +1,5 @@
-// Silencing the aircraft's own FMOD sound events with a pretend FMOD Studio
-// (VP_SPEC § 4.7, D-32).
+// Unit tests for FmodEvents: muting aircraft cabin announcements and tracking
+// captain events against a fake FMOD Studio API (docs/VP_SPEC.md § 4.7, D-32).
 #include <doctest/doctest.h>
 
 #include <map>
@@ -17,11 +17,11 @@ namespace {
 struct Fake {
   struct Instance {
     float volume = 1;
-    int state = 0;  // playing
+    int state = 0;  // FMOD_STUDIO_PLAYBACK_PLAYING (0); 2 = STOPPED.
   };
   std::map<std::string, std::vector<Instance>> events;
-  std::map<std::string, bool> loaded;  // the bank has the event
-  int failWith = 0;                    // every call returns this when set
+  std::map<std::string, bool> loaded;  // True once the simulated bank loaded.
+  int failWith = 0;  // Nonzero injects this FMOD error into API calls.
 };
 Fake* gFake = nullptr;
 
@@ -78,7 +78,7 @@ TEST_CASE("aircraft sounds: crew events muted, the captain's watched") {
   CHECK(ev.mutedFound() == 0);
   fake.loaded[kDemo] = fake.loaded[kCaptain] = true;
   ev.tick(1, true);
-  CHECK(ev.mutedFound() == 0);  // not before 5 s
+  CHECK(ev.mutedFound() == 0);  // Retry backoff waits 5 s before re-querying.
   ev.tick(5.1, true);
   CHECK(ev.mutedFound() == 1);
   CHECK(ev.takeNote().find("1 of 1") != std::string::npos);
@@ -88,19 +88,20 @@ TEST_CASE("aircraft sounds: crew events muted, the captain's watched") {
   ev.tick(5.2, true);
   CHECK(fake.events[kDemo][0].volume == 0.0f);
   CHECK(!ev.aircraftSpeaking());
-  // The captain speaks: played, and Xnounce waits.
+  // Watched captain event plays at full volume and reports aircraftSpeaking().
   fake.events[kCaptain].push_back({});
   ev.tick(5.3, true);
   CHECK(fake.events[kCaptain][0].volume == 1.0f);
   CHECK(ev.aircraftSpeaking());
-  fake.events[kCaptain][0].state = 2;  // stopped
+  fake.events[kCaptain][0].state = 2;  // FMOD_STUDIO_PLAYBACK_STOPPED.
   ev.tick(5.4, true);
   CHECK(!ev.aircraftSpeaking());
-  // Switched off: the demo gets its volume back and counts as speaking.
+  // With muting disabled, silenced instances restore volume and count as
+  // aircraftSpeaking().
   ev.tick(5.5, false);
   CHECK(fake.events[kDemo][0].volume == 1.0f);
   CHECK(ev.aircraftSpeaking());
-  // Back on, then restored when the plugin lets go.
+  // Re-enabling mutes again; restore() releases volume on deactivation.
   ev.tick(5.6, true);
   CHECK(fake.events[kDemo][0].volume == 0.0f);
   ev.restore();
@@ -115,7 +116,8 @@ TEST_CASE("aircraft sounds: void handles and lasting errors") {
   FmodEvents ev(api(), {kDemo}, {});
   ev.tick(0, true);
   CHECK(ev.mutedFound() == 1);
-  // The banks are rebuilt: the handle is void and looked up again.
+  // Bank reload invalidates cached handles; drop and re-resolve while staying
+  // ready.
   fake.failWith = FmodEvents::kInvalidHandle;
   ev.tick(0.1, true);
   CHECK(ev.mutedFound() == 0);
@@ -123,13 +125,13 @@ TEST_CASE("aircraft sounds: void handles and lasting errors") {
   fake.failWith = 0;
   ev.tick(6, true);
   CHECK(ev.mutedFound() == 1);
-  // Any other error, again and again: given up for the session, once.
+  // Repeated non-handle FMOD errors trip the session circuit breaker once.
   fake.failWith = 19;
   for (double t = 7; t < 9 && ev.ready(); t += 0.05) ev.tick(t, true);
   CHECK(!ev.ready());
   CHECK(ev.why().find("FMOD error 19") != std::string::npos);
   CHECK(!ev.takeNote().empty());
-  // An incomplete table is never ready.
+  // A null/incomplete FmodApi function table disables FmodEvents safely.
   FmodApi none;
   FmodEvents off(none, {kDemo}, {});
   CHECK(!off.ready());

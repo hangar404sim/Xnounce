@@ -1,6 +1,6 @@
-// The ToLiss module's pure parts: recognising the aircraft, the type table,
-// the dataref decoders, the cues and the upgrade of traces recorded before
-// 0.3.5 (docs/aircraft/toliss.md).
+// Unit tests for the pure parts of the ToLiss module: aircraft recognition,
+// type resolution, dataref decoders, flight cues, and pre-0.3.5 trace
+// migration (docs/aircraft/toliss.md).
 #include <doctest/doctest.h>
 
 #include <cmath>
@@ -45,14 +45,11 @@ TEST_CASE("ToLiss: families, engine codes and type tags") {
   CHECK(n.specific == "A21N");
   CHECK(n.label == "A321neo");
   CHECK(n.typeFactor == doctest::Approx(1.25f));
-  CHECK(n.lead.minMin == doctest::Approx(34));
-  CHECK(n.lead.seats == 220);
   CHECK(n.terms.fms == "FMGS");
+  CHECK(n.terms.payloadPlace == "the ISCS");
   CHECK(makeType(Family::A321, false, o).specific == "A321");
   CHECK(makeType(Family::A330, false, o).tags ==
         std::vector<std::string>{"A330", "A339"});
-  // the A330 has no boarding rows of its own and uses the A320's
-  CHECK(makeType(Family::A330, false, o).lead.maxMin == doctest::Approx(37));
 }
 
 TEST_CASE(
@@ -62,7 +59,7 @@ TEST_CASE(
   in.loadedIcao = "A321";
   in.acfFile = "a321.acf";
   CHECK(currentType(in, o).label == "A321");
-  in.liveIcao = "A21N";  // the engine option changed in the ISCS
+  in.liveIcao = "A21N";  // Engine option changed in the ISCS.
   CHECK(currentType(in, o).label == "A321neo");
   in.liveIcao.clear();
   in.loadedIcao.clear();
@@ -73,10 +70,6 @@ TEST_CASE(
   CHECK(currentType(in, o).label == "A321");
   in.liveryName = "[LEAST] Lufthansa";
   CHECK(currentType(in, o).label == "A321neo");
-  // user settings reach the type
-  Options mine;
-  mine.a321.minMin = 50;
-  CHECK(currentType(in, mine).lead.minMin == doctest::Approx(50));
 }
 
 TEST_CASE("ToLiss: recognising the aircraft") {
@@ -97,11 +90,11 @@ TEST_CASE("ToLiss: recognising the aircraft") {
         "version runs on the A319, A320 and A321");
   CHECK(wide.cardNote == ": a ToLiss model this version doesn't support yet");
 
-  CHECK(!classify(tolissA321(), false).ours);  // the systems plugin isn't up
+  CHECK(!classify(tolissA321(), false).ours);  // Systems plugin not loaded.
   LoadedAircraft other = tolissA321();
   other.author = "Someone";
   other.acfPath = "/X-Plane 12/Aircraft/Other A321/a321.acf";
-  CHECK(!classify(other, true).ours);  // same datarefs, not by ToLiss
+  CHECK(!classify(other, true).ours);  // Matching datarefs, not by ToLiss.
   LoadedAircraft cessna = tolissA321();
   cessna.acfIcao = "C172";
   cessna.acfFile = "Cessna_172SP.acf";
@@ -111,8 +104,10 @@ TEST_CASE("ToLiss: recognising the aircraft") {
 TEST_CASE(
     "ToLiss decoders: SDSpoilerArray status codes and the strobe switch "
     "(Run2)") {
-  // Run2 values: unpowered, hydraulics up, roll spoilers in a turn, ground
-  // spoilers at touchdown
+  // AirbusFBW/SDSpoilerArray status codes: 0 retracted, 1 extended, 2
+  // unpowered. Cases below: unpowered, hydraulics up, asymmetric roll spoilers
+  // in a turn, and full ground spoilers deployed at touchdown
+  // (docs/aircraft/toliss.md § 3).
   CHECK(groundSpoilersFromSd(std::vector<float>(16, 2.0f)) == -1);
   CHECK(groundSpoilersFromSd(
             {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2}) == 0);
@@ -121,7 +116,7 @@ TEST_CASE(
   CHECK(groundSpoilersFromSd(
             {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2}) == 1);
   CHECK(groundSpoilersFromSd({}) == -1);
-  // strobe at index 7: 1 auto, 2 on
+  // OHPLightSwitches index 7 (strobe): 1 = AUTO, 2 = ON.
   const std::vector<float> taxi = {1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 2};
   const std::vector<float> lineup = {1, 0, 1, 2, 2, 2, 1, 2, 0, 0, 1, 1, 2};
   CHECK(switchAt(taxi, 7, 2) == 0);
@@ -130,16 +125,18 @@ TEST_CASE(
 }
 
 TEST_CASE("ToLiss: ACP knob volume in degrees or as a ratio") {
-  CHECK(acpKnobVolume(270) == doctest::Approx(1.0f));  // fully clockwise
+  CHECK(acpKnobVolume(270) == doctest::Approx(1.0f));  // 0-270 deg knob range.
   CHECK(acpKnobVolume(135) == doctest::Approx(0.5f));
-  CHECK(acpKnobVolume(400) == doctest::Approx(1.0f));  // clamped
-  // the A339's RotaryPositions are already 0 to 1
+  CHECK(acpKnobVolume(400) == doctest::Approx(1.0f));  // Clamped to 1.0.
+  // A339 RotaryPositions are already normalized to 0..1 rather than degrees.
   CHECK(acpKnobVolume(0.8f) == doctest::Approx(0.8f));
   CHECK(acpKnobVolume(-3) == doctest::Approx(0.0f));
   CHECK(acpKnobVolume(std::nanf("")) == doctest::Approx(0.0f));
 }
 
 TEST_CASE("ToLiss: cues from the ECAM and QPAC phases and the thrust levers") {
+  // cuesFrom(ecamPhase, qpacPhase, throttleMax, flxDetent); see
+  // docs/aircraft/toliss.md § 3.
   const AircraftCues none = cuesFrom(-1, -1, kUnknownLever, 0.85f);
   CHECK(none.takeoffPower == -1);
   CHECK(none.leversAtTakeoff == -1);
@@ -153,13 +150,14 @@ TEST_CASE("ToLiss: cues from the ECAM and QPAC phases and the thrust levers") {
   CHECK(cuesFrom(2, 3, 0.2f, 0.85f).takeoffPower == 0);
   CHECK(cuesFrom(2, 3, 0.88f, 0.85f).leversAtTakeoff == 1);
   CHECK(cuesFrom(2, 3, 0.7f, 0.85f).leversAtTakeoff == 0);
-  CHECK(cuesFrom(2, 3, -1.0f, 0.85f).leversAtTakeoff == 0);  // reverse
+  CHECK(cuesFrom(2, 3, -1.0f, 0.85f).leversAtTakeoff == 0);  // Reverse thrust.
   const AircraftCues up = cuesFrom(5, 6, 0.88f, 0.85f);
   CHECK(up.liftoff == 1);
   CHECK(up.liftoffLabel == "ECAM flight phase 5");
   CHECK(up.phaseHint == Phase::Takeoff);
   CHECK(up.phaseKnown);
-  CHECK(!cuesFrom(6, 8, 0.7f, 0.85f).phaseHint);  // climb: the purser decides
+  // Climb leaves phase transitions to the purser rather than emitting a hint.
+  CHECK(!cuesFrom(6, 8, 0.7f, 0.85f).phaseHint);
   CHECK(cuesFrom(7, 9, 0, 0.85f).phaseHint == Phase::Approach);
   CHECK(cuesFrom(7, 10, 0, 0.85f).phaseHint == Phase::Approach);
   CHECK(cuesFrom(8, 11, 0, 0.85f).touchdown == 1);
@@ -168,38 +166,32 @@ TEST_CASE("ToLiss: cues from the ECAM and QPAC phases and the thrust levers") {
 }
 
 TEST_CASE("ToLiss: the internal volume counts only with the ISCS override on") {
-  CHECK(volumeFactor(0.5f, -1) == doctest::Approx(-1.0f));  // switch unknown
+  CHECK(volumeFactor(0.5f, -1) == doctest::Approx(-1.0f));  // Override unknown.
   CHECK(volumeFactor(0.5f, 0) == doctest::Approx(-1.0f));
   CHECK(volumeFactor(0.5f, 1) == doctest::Approx(0.5f));
-  CHECK(volumeFactor(-1, 1) == doctest::Approx(-1.0f));  // no slider
+  CHECK(volumeFactor(-1, 1) == doctest::Approx(-1.0f));  // Slider unknown.
 }
 
 TEST_CASE("ToLiss: the 0.2.0 ACP index is migrated once") {
   Options o;
   const Ini old = Ini::parse("[toliss]\nacp_pa_index = 7\n");
   loadSettingDefs(old, settingDefs(o));
-  CHECK(o.acpPaIndex == 7);  // loading alone never migrates
+  CHECK(o.acpPaIndex == 7);  // Loading alone must not run migrations.
   CHECK(migrate(old, o).size() == 1);
   CHECK(o.acpPaIndex == 15);
-  // a current file keeps a 7 the user chose
+  // A current settings_version preserves an explicit user choice of 7.
   Options now;
   const Ini mine = Ini::parse(
       "[general]\nsettings_version = 2\n[toliss]\nacp_pa_index = 7\n");
   loadSettingDefs(mine, settingDefs(now));
   CHECK(migrate(mine, now).empty());
   CHECK(now.acpPaIndex == 7);
-
-  Options swapped;
-  swapped.a320 = {40, 30, 180};
-  normalize(swapped);
-  CHECK(swapped.a320.minMin == doctest::Approx(30));
-  CHECK(swapped.a320.maxMin == doctest::Approx(40));
 }
 
 TEST_CASE(
     "recorder: traces from before 0.3.5 are upgraded through the ToLiss "
     "decoders") {
-  // the 0.1.x layout (Run0): no aircraft, cue or ToLiss cross-check columns
+  // Legacy 0.1.x trace layout: no aircraft, cue, or ToLiss cross-check columns.
   const std::string run0 =
       "kind,t,paused,replay,on_ground,gs_kt,ias_kt,agl_ft,msl_ft,vs_fpm,lat,"
       "lon,fmgs_phase_raw,cruise_alt_ft,beacon,"
@@ -225,9 +217,9 @@ TEST_CASE(
   CHECK(a.acfIcao == "A20N");
   CHECK(a.fmsPhaseRaw == 0);
   CHECK(a.fmsPhase == Phase::PreFlight);
-  CHECK(a.interphoneOn);  // the old cab_on column
+  CHECK(a.interphoneOn);  // Mapped from the legacy cab_on column.
   CHECK(a.interphoneVol == doctest::Approx(0.4f));
-  CHECK(a.cues.takeoffPower == -1);  // no column, unknown
+  CHECK(a.cues.takeoffPower == -1);  // Missing column decodes as unknown (-1).
   CHECK(a.cues.leversAtTakeoff == -1);
   CHECK(a.zuluSec == doctest::Approx(-1));
   CHECK(a.strobeOn == -1);
@@ -236,8 +228,8 @@ TEST_CASE(
   CHECK(rows[1].event ==
         "BoardingWelcome playing: DLH/BoardingWelcome[Afternoon].ogg");
 
-  // the 0.3.x layout: ToLiss cross-checks and sound mix in their own columns,
-  // the strobe missing, its raw value logged in an event row before
+  // Legacy 0.3.x layout: ToLiss cross-checks and volume mix have dedicated
+  // columns; strobe state is absent and recovered from a prior raw event row.
   const std::string v03 =
       "kind,t,on_ground,fmgs_phase_raw,acf_icao,ecam_phase,qpac_phase,"
       "throttle_max,ground_spoilers,toliss_vol_internal,toliss_vol_override,"
@@ -256,10 +248,10 @@ TEST_CASE(
   CHECK(b.cues.phaseKnown);
   CHECK(b.groundSpoilers == 0);
   CHECK(b.aircraftVolume == doctest::Approx(0.5f));
-  CHECK(b.strobeOn == 1);  // from the raw event row
+  CHECK(b.strobeOn == 1);  // Recovered from the raw OHPLightSwitches event row.
   CHECK(t[1].extra.count("ecam_phase") == 1);
 
-  // a current trace is left as it is
+  // Current-format traces pass through without legacy upgrading.
   SimState s;
   s.t = 3;
   s.cues.takeoffPower = 1;

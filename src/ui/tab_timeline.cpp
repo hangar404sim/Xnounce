@@ -1,6 +1,6 @@
 /// @file
-/// The Timeline tab: the next entry first, with Play now, then the rest of
-/// the "coming up" list, then the history of the flight.
+/// Timeline tab: highlighted next pending item (with Play now), remaining
+/// upcoming items, and chronological flight announcement history.
 #include <imgui.h>
 
 #include <string>

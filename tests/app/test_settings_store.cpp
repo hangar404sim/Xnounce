@@ -1,22 +1,25 @@
-// The settings store: loading and saving Xnounce.ini, the file of the old
-// plugin name, upgrades of old defaults, and the Settings pages.
+// Unit tests for SettingsStore: Xnounce.ini persistence, legacy FXAnnounce.ini
+// migration, schema upgrades, reset behavior, and Settings page metadata.
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 
 #include "app/settings_store.h"
 #include "core/files.h"
+#include "core/strings.h"
 #include "support/paths.h"
 
 using namespace xn;
 
 namespace {
 
-// A fixture as Ini text. Parsing and serializing it again makes the
-// comparison independent of the line ends the file was checked out with.
+// Loads a fixture INI and normalizes it via parse/serialize so comparisons do
+// not depend on platform checkout line endings (LF vs CRLF).
 std::string fixture(const char* name) {
   const std::string text = readTextFile(
       (std::filesystem::path(XN_TEST_DATA_DIR) / "fixtures" / name).string());
@@ -30,42 +33,50 @@ std::string tmpFile(const char* name) {
   return p.string();
 }
 
-// The settings added after 0.3.1, as section and key. A file written today
-// is a 0.3.1 file plus these.
-const std::vector<std::pair<std::string, std::string>> kNewSince031 = {
-    {"hearing", "pa_system"},
-    {"hearing", "pa_cutout"},
-    {"boarding", "ofp_back_at_origin_s"},
-    {"hearing", "loudness"},
-    {"hearing", "cabin_acoustics"},
-    {"hearing", "speaker_pitch_m"},
-};
-
-// True for a setting added after 0.3.1: the list above, the 737's section and
-// its boarding rows (b736_min ... b739_seats).
-bool newSince031(const std::string& sect, const std::string& key) {
-  if (sect == "zibo737") return true;
-  if (sect == "boarding" && key.rfind("b73", 0) == 0) return true;
-  return std::find(kNewSince031.begin(), kNewSince031.end(),
-                   std::make_pair(sect, key)) != kNewSince031.end();
+// Every key and value of an ini, by section and key in lower case.
+std::map<std::pair<std::string, std::string>, std::string> keysOf(
+    const Ini& ini) {
+  std::map<std::pair<std::string, std::string>, std::string> out;
+  for (const auto& [sect, keys] : ini.sections())
+    for (const auto& [key, value] : keys)
+      out[{toLower(sect), toLower(key)}] = value;
+  return out;
 }
 
-// The ini a store writes, without the comment line at the top.
+// Keys present in 0.3.1 that were removed in 1.0.0-rc.5 alongside the old
+// boarding schedule, doors rule, and Even loudness
+// (docs/VP_SPEC.md § 4.1a, D-18, D-31).
+bool removedInRc5(const std::string& sect, const std::string& key) {
+  if (sect == "boarding" && (key == "jitter_s" || key.find("_min") == 4 ||
+                             key.find("_max") == 4 || key.find("_seats") == 4))
+    return true;  // 4-char ICAO prefix keys (a319_min ... b739_seats).
+  static const std::set<std::pair<std::string, std::string>> gone = {
+      {"cabin", "boarding_start"},
+      {"cabin", "boarding_expedite_s"},
+      {"timing", "boarding_door_settle_s"},
+      {"timing", "turnaround_gap_s"},
+      {"hearing", "loudness"},
+  };
+  return gone.count({sect, key}) > 0;
+}
+
+// Keys excluded from exact 0.3.1 comparison because their default or meaning
+// changed.
+bool changedSince031(const std::string& sect, const std::string& key) {
+  return (sect == "general" && key == "settings_version") ||
+         (sect == "boarding" && key == "max_wait_min");
+}
+
 Ini savedIni(SettingsStore& store, const char* name) {
   const std::string path = tmpFile(name);
   REQUIRE(store.save(path));
   return Ini::parse(readTextFile(path));
 }
 
-// The same, without the settings added after 0.3.1, to compare with a file of
-// 0.3.1.
-std::string saved(SettingsStore& store, const char* name) {
-  const Ini ini = savedIni(store, name);
-  Ini old;
-  for (const auto& [sect, keys] : ini.sections())
-    for (const auto& [key, value] : keys)
-      if (!newSince031(sect, key)) old.set(sect, key, value);
-  return old.serialize();
+std::string savedText(SettingsStore& store, const char* name) {
+  const std::string path = tmpFile(name);
+  REQUIRE(store.save(path));
+  return readTextFile(path);
 }
 
 const SettingDef* defOf(const SettingsStore& store, const char* key) {
@@ -74,40 +85,135 @@ const SettingDef* defOf(const SettingsStore& store, const char* key) {
   return nullptr;
 }
 
+// Every key of the 0.3.1 fixture that is still a setting has the same value
+// in `saved`, and no removed key is left.
+void sameAs031(const Ini& fixtureIni, const Ini& saved) {
+  const auto want = keysOf(fixtureIni);
+  const auto got = keysOf(saved);
+  for (const auto& kv : want) {
+    // Not a structured binding: CAPTURE captures in a lambda, and capturing
+    // a structured binding is C++20.
+    const auto& k = kv.first;
+    const auto& v = kv.second;
+    CAPTURE(k.first);
+    CAPTURE(k.second);
+    if (removedInRc5(k.first, k.second)) {
+      CHECK(got.count(k) == 0);
+    } else if (!changedSince031(k.first, k.second)) {
+      REQUIRE(got.count(k) == 1);
+      CHECK(got.at(k) == v);
+    }
+  }
+}
+
 }  // namespace
 
-TEST_CASE("settings store: a new file is written exactly as 0.3.1 wrote it") {
+TEST_CASE("settings store: a new file keeps every 0.3.1 default still in use") {
   // The fixtures were written by the settings code of 0.3.1 itself: once with
   // the defaults, once with every setting moved off its default.
   const std::string defaults = fixture("settings-0.3.1-defaults.ini");
   REQUIRE(!defaults.empty());
   SettingsStore fresh;
-  CHECK(saved(fresh, "defaults.ini") == defaults);
-  // The newer settings are written with their defaults.
-  const Ini ini = savedIni(fresh, "defaults-new.ini");
-  for (const auto& entry : kNewSince031) {
-    CAPTURE(entry.second);
-    CHECK(ini.get(entry.first, entry.second) != nullptr);
-  }
+  const Ini ini = savedIni(fresh, "defaults.ini");
+  sameAs031(Ini::parse(defaults), ini);
+  CHECK(*ini.get("general", "settings_version") == "3");
+  CHECK(*ini.get("boarding", "max_wait_min") == "180");
+  // Settings added after 0.3.1 are written with their defaults.
   CHECK(*ini.get("hearing", "pa_system") == "modern");
+  CHECK(*ini.get("hearing", "boost_quiet") == "no");
+  CHECK(*ini.get("hearing", "pa_wear") == "0.7");
+  CHECK(*ini.get("cabin", "preboard_music") == "no");
+  CHECK(*ini.get("general", "reset") == "no");
   CHECK(ini.get("zibo737", "takeoff_lever") != nullptr);
-  CHECK(ini.get("boarding", "b738_seats") != nullptr);
 }
 
 TEST_CASE(
-    "settings store: every value of a 0.3.1 file survives load and save") {
+    "settings store: every value of a 0.3.1 file that is still a setting "
+    "survives load and save") {
   const std::string changed = fixture("settings-0.3.1-changed.ini");
   REQUIRE(!changed.empty());
   SettingsStore store;
-  CHECK(store.loadIni(Ini::parse(changed)).empty());  // nothing to upgrade
-  CHECK(saved(store, "changed.ini") == changed);
-  // a few values, to be sure they reached the variables and not just the ini
+  const std::vector<std::string> notes = store.loadIni(Ini::parse(changed));
+  // Only the removed boarding_start setting emits a user-facing migration note.
+  REQUIRE(notes.size() == 1);
+  CHECK(notes[0].find("boarding_start removed") != std::string::npos);
+  const Ini ini = savedIni(store, "changed.ini");
+  sameAs031(Ini::parse(changed), ini);
+  // User-customized value is kept instead of resetting to the new default
+  // (180).
+  CHECK(*ini.get("boarding", "max_wait_min") == "273.1");
+  // Spot-check in-memory fields to ensure values loaded into structs, not just
+  // round-tripped through INI.
   CHECK(!store.core().enabled);
   CHECK(store.core().theme == 1);
   CHECK(store.core().disabledEvents.count("SafetyBriefing") == 1);
   CHECK(store.aircraft().toliss.acpPaIndex == 8);
-  CHECK(store.aircraft().toliss.a321.seats == 201);
   CHECK(store.aircraft().toliss.volumeOverrideRef == "x;volume_override_ref");
+}
+
+TEST_CASE("settings store: the file explains itself (1.0.0-rc.5)") {
+  SettingsStore store;
+  store.core().paVolume = 0.45f;
+  const std::string text = savedText(store, "documented.ini");
+  CHECK(text.rfind("# Xnounce settings", 0) == 0);
+  const size_t sound = text.find("# ===== Sound page =====");
+  const size_t boarding = text.find("# ===== Boarding page =====");
+  const size_t advanced = text.find("# ===== Advanced page =====");
+  REQUIRE(sound != std::string::npos);
+  REQUIRE(boarding != std::string::npos);
+  REQUIRE(advanced != std::string::npos);
+  CHECK(sound < boarding);
+  CHECK(boarding < advanced);
+  CHECK(text.find("# PA volume: Cabin announcement volume.\n"
+                  "# Range: 0 to 2. Default: 1\n"
+                  "pa_volume = 0.45\n") != std::string::npos);
+  CHECK(text.find("# Values: modern | worn | old | random. Default: modern\n"
+                  "pa_system = modern\n") != std::string::npos);
+  CHECK(text.find("# Values: yes | no. Default: no\nreset = no\n") !=
+        std::string::npos);
+  CHECK(text.find("# ----- ToLiss -----") != std::string::npos);
+  CHECK(text.find("# ----- Zibo / LevelUp -----") != std::string::npos);
+  // Listed in the [events] section help comments.
+  CHECK(text.find("BoardingWelcome") != std::string::npos);
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);) {
+    CAPTURE(line);
+    CHECK(line.size() <= 100);
+  }
+  SettingsStore again;
+  CHECK(again.loadIni(Ini::parse(text)).empty());
+  CHECK(again.core().paVolume == doctest::Approx(0.45f));
+  CHECK(savedText(again, "documented-again.ini") == text);
+}
+
+TEST_CASE(
+    "settings store: removed keys leave the file, unknown keys stay, reset = "
+    "yes restores the defaults (1.0.0-rc.5)") {
+  SettingsStore store;
+  const std::vector<std::string> notes = store.loadIni(Ini::parse(
+      "[general]\nsettings_version = 2\nmaster_volume = 0.4\n[cabin]\n"
+      "boarding_start = doors\n[hearing]\nloudness = yes\nmy_own = 7\n"
+      "[boarding]\nmax_wait_min = 60\n[zibo737]\ncabin_view_aft_m = 2.5\n"));
+  CHECK(notes.size() == 3);  // loudness, boarding_start, max_wait_min
+  CHECK(!store.core().boostQuiet);
+  CHECK(store.core().maxWaitMin == doctest::Approx(180));
+  const std::string text = savedText(store, "pruned.ini");
+  CHECK(text.find("boarding_start") == std::string::npos);
+  CHECK(text.find("loudness =") == std::string::npos);
+  CHECK(text.find("cabin_view_aft_m = 2.5\n[") == std::string::npos);
+  CHECK(text.find("# ===== Other keys (not used by this version, kept) =====\n"
+                  "[hearing]\nmy_own = 7\n") != std::string::npos);
+
+  SettingsStore reset;
+  const std::vector<std::string> r = reset.loadIni(Ini::parse(
+      "[general]\nsettings_version = 3\nreset = yes\nmaster_volume = 0.4\n"
+      "[ui]\ntheme = white\n"));
+  REQUIRE(r.size() == 1);
+  CHECK(r[0].find("reset = yes") != std::string::npos);
+  CHECK(reset.core().masterVolume == doctest::Approx(1.0f));
+  CHECK(reset.core().theme == 1);  // Reset preserves UI appearance settings.
+  CHECK(!reset.core().resetRequested);
+  CHECK(*savedIni(reset, "reset.ini").get("general", "reset") == "no");
 }
 
 TEST_CASE("settings store: 0.2.0 defaults are upgraded once") {
@@ -122,7 +228,7 @@ TEST_CASE("settings store: 0.2.0 defaults are upgraded once") {
   CHECK(store.core().hearingFloor == doctest::Approx(0.10f));
   CHECK(store.core().settingsVersion == kSettingsVersion);
 
-  // values the user chose are kept
+  // Non-default user values are preserved by the 0.2.0 migration.
   SettingsStore mine;
   CHECK(
       mine.loadIni(Ini::parse(
@@ -131,9 +237,10 @@ TEST_CASE("settings store: 0.2.0 defaults are upgraded once") {
   CHECK(mine.aircraft().toliss.acpPaIndex == 12);
   CHECK(mine.core().hearingFloor == doctest::Approx(0.3f));
 
-  // a current file isn't touched again, even with the old values
+  // Files at the current settings_version are not migrated even with old
+  // values.
   SettingsStore now;
-  CHECK(now.loadIni(Ini::parse("[general]\nsettings_version = 2\n[hearing]\n"
+  CHECK(now.loadIni(Ini::parse("[general]\nsettings_version = 3\n[hearing]\n"
                                "floor = 0.25\n[toliss]\nacp_pa_index = 7\n"))
             .empty());
   CHECK(now.aircraft().toliss.acpPaIndex == 7);
@@ -144,7 +251,8 @@ TEST_CASE("settings store: FXAnnounce.ini is read once and never changed") {
   const std::string path = tmpFile("Xnounce.ini");
   const std::string legacy = tmpFile("FXAnnounce.ini");
   {
-    std::ofstream out(legacy, std::ios::binary);  // LF on Windows too
+    // Binary mode preserves LF line endings on Windows for exact comparison.
+    std::ofstream out(legacy, std::ios::binary);
     out << "[general]\nsettings_version = 2\nmaster_volume = 0.5\n";
   }
   SettingsStore store;
@@ -155,9 +263,10 @@ TEST_CASE("settings store: FXAnnounce.ini is read once and never changed") {
   CHECK(readTextFile(legacy) ==
         "[general]\nsettings_version = 2\nmaster_volume = 0.5\n");
 
-  // once Xnounce.ini exists the old file is ignored
+  // Once Xnounce.ini exists, FXAnnounce.ini is ignored.
   {
-    std::ofstream out(legacy, std::ios::binary);  // LF on Windows too
+    // Binary mode preserves LF line endings on Windows for exact comparison.
+    std::ofstream out(legacy, std::ios::binary);
     out << "[general]\nsettings_version = 2\nmaster_volume = 0.2\n";
   }
   SettingsStore again;
@@ -165,7 +274,6 @@ TEST_CASE("settings store: FXAnnounce.ini is read once and never changed") {
   CHECK(!loaded.fromLegacy);
   CHECK(again.core().masterVolume == doctest::Approx(0.5f));
 
-  // no file at all: the defaults
   SettingsStore none;
   loaded = none.load(tmpFile("missing.ini"), tmpFile("missing-too.ini"));
   CHECK(!loaded.fromLegacy);
@@ -206,15 +314,19 @@ TEST_CASE(
   CHECK(back.theme == 1);
   CHECK(!back.showTimeline);
   CHECK(back.showLog);
-  CHECK(back.fontScale == doctest::Approx(1.4f));  // 0.2.x never read this back
+  // Regression guard: 0.2.x wrote font_scale but never loaded it back.
+  CHECK(back.fontScale == doctest::Approx(1.4f));
 
   Settings t;
-  loadSettings(Ini::parse("[ui]\ntab = 4\n"), t);  // the old Inspector id
+  // Tab 4 was the removed Inspector tab; falls back to Status (0)
+  // (docs/ARCHITECTURE.md § 7).
+  loadSettings(Ini::parse("[ui]\ntab = 4\n"), t);
   CHECK(t.tab == 0);
   loadSettings(Ini::parse("[ui]\ntab = 5\n"), t);
   CHECK(t.tab == 5);
 
-  // every page has settings, no help text mentions removed features
+  // Every visible page must be populated, and no help text may reference
+  // removed Inspector or probe features.
   SettingsStore store;
   int perPage[kSettingPageCount] = {};
   for (const SettingDef& d : store.defs()) {
@@ -239,15 +351,22 @@ TEST_CASE(
   CHECK(pageOf("pa_bus") == SettingPage::Advanced);
   CHECK(pageOf("show_log") == SettingPage::Advanced);
   CHECK(pageOf("welcome_min_s") == SettingPage::Boarding);
-  CHECK(pageOf("a320_min") == SettingPage::Boarding);
+  CHECK(pageOf("preboard_music") == SettingPage::Boarding);
+  CHECK(pageOf("boarding_prep_s") == SettingPage::Boarding);
+  CHECK(pageOf("pa_wear") == SettingPage::Sound);
+  // Volume sliders that expose a Test button (docs/ARCHITECTURE.md § 7).
+  CHECK(defOf(store, "pa_volume")->test == static_cast<int>(TestSound::Pa));
+  CHECK(defOf(store, "chime_volume")->test ==
+        static_cast<int>(TestSound::Chime));
+  CHECK(defOf(store, "master_volume")->test == -1);
   CHECK(pageOf("expedite_s") == SettingPage::Timing);
   CHECK(pageOf("acp_pa_index") == SettingPage::Aircraft);
   CHECK(pageOf("theme") == SettingPage::Display);
-  // aircraft settings carry their group, shared ones don't
+  // Aircraft-specific settings declare a group; shared settings leave it empty.
   CHECK(std::string(defOf(store, "acp_pa_index")->group) == "toliss");
-  CHECK(std::string(defOf(store, "a320_min")->groupName) == "ToLiss");
+  CHECK(std::string(defOf(store, "acp_pa_index")->groupName) == "ToLiss");
   CHECK(std::string(defOf(store, "enabled")->group).empty());
-  // the definitions point at the store's own variables
+  // SettingDef pointers must bind directly to the store's owned fields.
   *defOf(store, "acp_pa_index")->i = 11;
   CHECK(store.aircraft().toliss.acpPaIndex == 11);
 }

@@ -1,9 +1,9 @@
 /// @file
-/// The settings of all aircraft modules, kept together so they can be loaded,
-/// saved and tested without X-Plane.
+/// Combined settings for all aircraft modules, kept X-Plane-free so they can
+/// be loaded, saved, and tested offline.
 ///
-/// A new module adds its options struct here and its lines to the four
-/// functions in options.cpp (docs/ADDING_AN_AIRCRAFT.md).
+/// A new module adds its options struct here and wires it into `options.cpp`
+/// (docs/ADDING_AN_AIRCRAFT.md).
 #pragma once
 
 #include <string>
@@ -15,20 +15,22 @@
 
 namespace xn {
 
-/// Every module's own settings.
 struct AircraftOptions {
   toliss::Options toliss;
   zibo737::Options zibo737;
 };
 
-/// The definitions of all aircraft settings, bound to `o`.
+/// Returns setting definitions for all aircraft modules, bound to `o`.
 std::vector<SettingDef> aircraftSettingDefs(AircraftOptions& o);
-/// Loads the aircraft settings and repairs contradicting values.
+/// Loads aircraft settings from `ini` and repairs contradicting values.
 void loadAircraftOptions(const Ini& ini, AircraftOptions& o);
-/// Stores the aircraft settings. Other content of the ini is kept.
+/// Writes aircraft settings into `ini`, preserving unrelated keys.
 void storeAircraftOptions(const AircraftOptions& o, Ini& ini);
-/// Upgrades defaults an older version got wrong. Returns lines for the log.
+/// Upgrades obsolete defaults from older versions; returns log lines for any
+/// changed values.
 std::vector<std::string> migrateAircraftOptions(const Ini& ini,
                                                 AircraftOptions& o);
+/// Obsolete `(section, key)` pairs removed from `Xnounce.ini` on save.
+std::vector<std::pair<std::string, std::string>> removedAircraftOptionKeys();
 
 }  // namespace xn

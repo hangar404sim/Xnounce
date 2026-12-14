@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/ui/widgets.h`; the interface is documented there.
 #include "ui/widgets.h"
 
 #include <algorithm>
@@ -13,7 +11,10 @@
 namespace xn::ui {
 
 namespace {
-constexpr int kCardColors = 7;  // BeginCard pushes them, EndCard pops them
+// Must match the PushStyleColor count at the end of BeginCard().
+constexpr int kCardColors = 7;
+// Note: tab_status.cpp assumes 0.8 em vertical card padding in height
+// estimates.
 float cardPadY() { return ImGui::GetFontSize() * 0.8f; }
 }  // namespace
 
@@ -128,6 +129,8 @@ void Progress(float frac, ImU32 track, ImU32 fill, float width) {
   dl->AddRectFilled(a, ImVec2(a.x + w, a.y + h), track ? track : p.track,
                     h * 0.5f);
   const float f = std::clamp(frac, 0.0f, 1.0f);
+  // Clamp non-zero fill width to `h` so rounded pill caps don't distort; hide
+  // sub-0.3% slivers.
   if (f > 0.003f)
     dl->AddRectFilled(a, ImVec2(a.x + std::max(h, f * w), a.y + h),
                       fill ? fill : p.accent, h * 0.5f);
@@ -147,11 +150,11 @@ bool BeginCard(const char* id, float minHeight, ImU32 rule, float width) {
       id, ImVec2(width > 0 ? width : -FLT_MIN, 0),
       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding,
       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  // Pop ChildBg and WindowPadding immediately: BeginChild has already applied
+  // them to the card, and nested widgets/children must not inherit them.
   ImGui::PopStyleVar();
   ImGui::PopStyleColor();
 
-  // An alert card has a bar in its colour down the left edge; the others
-  // are plain.
   if (rule) {
     const ImVec2 pos = ImGui::GetWindowPos();
     const ImVec2 size = ImGui::GetWindowSize();
@@ -170,6 +173,9 @@ bool BeginCard(const char* id, float minHeight, ImU32 rule, float width) {
 }
 
 float EndCard() {
+  // Compute unconstrained content height (undoing the last item's trailing
+  // ItemSpacing and adding bottom padding) so cards stretched by `minHeight`
+  // can shrink back on later frames when their content becomes shorter.
   const float natural =
       ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + cardPadY();
   ImGui::PopStyleColor(kCardColors);
@@ -208,12 +214,12 @@ void RouteBar(const char* from, const char* to, float frac) {
   const float x = x0 + std::clamp(frac, 0.0f, 1.0f) * (x1 - x0);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(ImVec2(x0, y - 1.0f), ImVec2(x1, y + 1.0f),
-                    p.cardButtonHover);  // still ahead
+                    p.cardButtonHover);  // remaining track
   dl->AddRectFilled(ImVec2(x0, y - 1.5f), ImVec2(x, y + 1.5f),
-                    p.accent);  // flown
+                    p.accent);  // flown track
   dl->AddCircleFilled(ImVec2(x0, y), r, p.accent);
   dl->AddCircle(ImVec2(x1, y), r, p.cardDim, 0, 1.5f);
-  dl->AddCircleFilled(ImVec2(x, y), r * 1.6f, p.cardText);  // the aircraft
+  dl->AddCircleFilled(ImVec2(x, y), r * 1.6f, p.cardText);  // aircraft marker
   dl->AddCircleFilled(ImVec2(x, y), r * 0.9f, p.accent);
   ImGui::Dummy(ImVec2(w, line));
   ImGui::SameLine();
@@ -244,6 +250,7 @@ bool PillSwitch(const char* id, const char* left, const char* right,
   ImGui::TextColored(vec(*rightOn ? p.dim : p.text), "%s", left);
   if (ImGui::IsItemClicked() && *rightOn) toggled = true;
   ImGui::SameLine();
+  // Note: panel.cpp assumes 2.1 em track width for titlebar wrapping math.
   const ImVec2 size(em * 2.1f, em * 1.05f);
   const ImVec2 a = ImGui::GetCursorScreenPos();
   const float y = a.y + (ImGui::GetFrameHeight() - size.y) * 0.5f;

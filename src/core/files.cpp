@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/files.h`; the interface is documented there.
 #include "core/files.h"
 
 #include <filesystem>

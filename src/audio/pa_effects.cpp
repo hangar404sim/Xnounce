@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/audio/pa_effects.h`; the interface is documented there.
 #include "audio/pa_effects.h"
 
 #include <algorithm>
@@ -11,7 +9,9 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-/// One biquad of the RBJ audio EQ cookbook, direct form 1, in doubles.
+// Direct Form I biquad filter in double precision using the RBJ Audio EQ
+// Cookbook formulas (https://www.w3.org/TR/audio-eq-cookbook/).
+// Shelf filters use slope S = 1 (alpha = sin(w0)/2 * sqrt(2)).
 struct Biquad {
   double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
   double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -65,7 +65,7 @@ struct Biquad {
   }
   double run(double x) {
     double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    if (std::fabs(y) < 1e-12) y = 0;  // no denormals in a long silence
+    if (std::fabs(y) < 1e-12) y = 0;  // Flush subnormals during silence.
     x2 = x1;
     x1 = x;
     y2 = y1;
@@ -74,7 +74,8 @@ struct Biquad {
   }
 };
 
-/// A small, fast and repeatable random source (xorshift64*).
+// Deterministic xorshift64* PRNG by Sebastiano Vigna
+// (https://prng.di.unimi.it/). Zero seed is remapped because 0 is absorbing.
 struct Rand {
   uint64_t s;
   explicit Rand(uint64_t seed) : s(seed ? seed : 0x9E3779B97F4A7C15ull) {}
@@ -84,58 +85,83 @@ struct Rand {
     s ^= s >> 27;
     return s * 2685821657736338717ull;
   }
-  /// Uniform in [0, 1).
+  // 53-bit uniform double in [0, 1).
   double unit() { return static_cast<double>(next() >> 11) * 0x1.0p-53; }
-  /// Uniform in [-1, 1).
+  // Uniform double in [-1, 1).
   double sym() { return unit() * 2 - 1; }
 };
 
-/// What a preset does. Levels are fractions of full scale.
+// Aging preset parameters; levels are fractions of full scale.
 struct Profile {
-  double lowHz, highHz;       ///< The speaker's band.
-  double resHz, resDb, resQ;  ///< Its resonance.
-  double drive;               ///< Soft-clip drive; 1 is clean.
-  double hiss, hum;           ///< Noise floor and 400 Hz hum.
+  double lowHz, highHz;       // Speaker bandpass cutoffs.
+  double resHz, resDb, resQ;  // Speaker cone resonance peak.
+  double drive;               // Soft-clip drive; 1 is linear.
+  double hiss, hum;           // Noise floor and 400 Hz aircraft AC bus hum.
   double cracklesPerSec;
-  double dropoutsPerMin;  ///< Short dips of the signal.
-  double squeal;          ///< Feedback burst level at the start; 0 none.
+  double dropoutsPerMin;  // Short signal dips.
+  double squeal;          // Handset key-up feedback level; 0 disables.
 };
 
+// Preset parameters at full wear (1.0). Tuned strong enough to read clearly
+// over cockpit/cabin ambience, while crackle stays a subtle tick rather than
+// harsh digital clicks.
 Profile profileFor(PaPreset p, bool fullBody) {
-  // Crackle is a soft tick now, and rarer (Run1(XN): the clicks were too much).
   switch (p) {
     case PaPreset::Worn:
-      return {fullBody ? 170.0 : 250.0,
-              5000,
-              2200,
-              4,
-              1.2,
-              1.6,
+      return {fullBody ? 200.0 : 380.0,
+              3400,
+              2000,
+              7,
+              1.3,
+              2.4,
+              0.007,
               0.004,
-              0.002,
-              0.15,
-              0,
+              0.3,
+              0.8,
               0};
     case PaPreset::Old:
-      return {fullBody ? 280.0 : 420.0,
-              3300,
-              1800,
-              7,
-              1.4,
-              2.6,
-              0.011,
-              0.006,
-              0.8,
-              2.5,
-              0.06};
+      return {fullBody ? 320.0 : 550.0,
+              2600,
+              1700,
+              10,
+              1.5,
+              3.4,
+              0.016,
+              0.010,
+              1.0,
+              3.0,
+              0.07};
     case PaPreset::Modern:
       break;
   }
   return {};
 }
 
-/// A two-pole resonator: an impulse into it rings as a short, band-limited
-/// tick instead of a click.
+// Interpolates `pf` at `wear` in [0, 1]: narrows the passband logarithmically
+// from a clean 60 Hz..12 kHz and scales artifacts from zero. The concave curve
+// g = 1 - (1 - w)^2 rises fast so the 70% default reaches 91% of full effect
+// (Worn ~320..3800 Hz, Old ~450..3000 Hz; docs/VP_SPEC.md § 4.6).
+Profile worn(const Profile& pf, double wear) {
+  const double w = std::clamp(wear, 0.0, 1.0);
+  const double g = 1 - (1 - w) * (1 - w);
+  auto logMix = [g](double from, double to) {
+    return from * std::pow(to / from, g);
+  };
+  Profile o = pf;
+  o.lowHz = logMix(60, pf.lowHz);
+  o.highHz = logMix(12000, pf.highHz);
+  o.resDb = g * pf.resDb;
+  o.drive = 1 + g * (pf.drive - 1);
+  o.hiss = g * pf.hiss;
+  o.hum = g * pf.hum;
+  o.cracklesPerSec = g * pf.cracklesPerSec;
+  o.dropoutsPerMin = g * pf.dropoutsPerMin;
+  o.squeal = g * pf.squeal;
+  return o;
+}
+
+// Damped 2-pole resonator: turns crackle impulses into short band-limited
+// ticks instead of broadband clicks.
 struct Ping {
   double c1 = 0, c2 = 0, y1 = 0, y2 = 0, kick = 0;
   Ping(double hz, double decayS, int rate) {
@@ -143,12 +169,12 @@ struct Ping {
     const double w = 2 * kPi * hz / rate;
     c1 = 2 * r * std::cos(w);
     c2 = -r * r;
-    kick = std::sin(w);  // so an impulse of 1 peaks near 1
+    kick = std::sin(w);  // Normalizes a unit-impulse peak near 1.
   }
   double run(double impulse) {
     const double y = c1 * y1 + c2 * y2 + impulse * kick;
     y2 = y1;
-    y1 = std::fabs(y) < 1e-12 ? 0 : y;
+    y1 = std::fabs(y) < 1e-12 ? 0 : y;  // Flush subnormals.
     return y1;
   }
 };
@@ -171,6 +197,8 @@ double rms(const std::vector<double>& v) {
   return std::sqrt(sum / static_cast<double>(v.size()));
 }
 
+// 64-bit FNV-1a-style hash. Keep the existing 19-digit offset basis unchanged
+// so deterministic per-tail presets and artifact seeds stay stable.
 uint64_t fnv(const std::string& s, uint64_t h = 1469598103934665603ull) {
   for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
   return h;
@@ -204,13 +232,16 @@ double softLimit(double x) {
 }
 
 std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
-                           PaPreset preset, uint64_t seed, bool fullBody) {
-  if (preset == PaPreset::Modern || in.empty() || rate < 8000) return in;
-  const Profile pf = profileFor(preset, fullBody);
+                           PaPreset preset, uint64_t seed, bool fullBody,
+                           double wear) {
+  if (preset == PaPreset::Modern || !(wear > 0.005) || in.empty() ||
+      rate < 8000)
+    return in;
+  const Profile pf = worn(profileFor(preset, fullBody), wear);
   Rand rnd(seed);
   const size_t n = in.size();
 
-  // The voice through the speaker and the amplifier.
+  // 4th-order speaker bandpass, cone resonance peak, and soft-clipping amp.
   std::vector<double> x = toDoubles(in);
   const double inLevel = rms(x);
   const double nyq = 0.45 * rate;
@@ -225,14 +256,15 @@ std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
     y = res.run(y);
     x[k] = std::tanh(y * pf.drive) / norm;
   }
-  // The band-limited voice is quieter: bring it back to the input's level,
-  // by no more than 4x.
+  // Restore RMS level lost to band-limiting, capped at 4x (+12 dB) so near-
+  // silent recordings are not boosted excessively.
   const double outLevel = rms(x);
   const double makeup =
       outLevel > 1e-9 ? std::min(4.0, inLevel / outLevel) : 1.0;
   for (double& v : x) v *= makeup;
 
-  // Dropouts: the level dips to 15 % for 60 to 150 ms, with 20 ms edges.
+  // Random signal dropouts: dip to 15% amplitude for 60..150 ms with 20 ms
+  // linear ramps.
   const double perSample = pf.dropoutsPerMin / 60.0 / rate;
   if (perSample > 0) {
     const size_t edge = static_cast<size_t>(0.02 * rate);
@@ -249,17 +281,16 @@ std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
     }
   }
 
-  // The noise floor: hiss through the speaker's band, the hum with its
-  // second and third harmonics, and crackle as soft ticks. It fades in and
-  // out with the recording over 80 ms, so it never starts or stops with a
-  // step.
+  // Additive noise floor: band-limited hiss, 400 Hz aircraft AC hum (with 2nd
+  // and 3rd harmonics), and resonant crackle ticks. Faded over 80 ms at both
+  // ends so the noise floor never starts or stops with a step.
   Biquad hissHp = Biquad::highPass(pf.lowHz, rate),
          hissLp = Biquad::lowPass(std::min(pf.highHz * 1.3, nyq), rate);
   const double crackleChance = pf.cracklesPerSec / rate;
   Ping tick(std::min(2600.0, nyq), 0.0015, rate);
   const double fade = std::max(1.0, 0.08 * rate);
-  // The 400 Hz hum as a rotating phasor (cos, sin); its harmonics follow from
-  // sin 2a = 2 sin a cos a and sin 3a = 3 sin a - 4 sin^3 a.
+  // Generate 400 Hz hum with a rotating unit phasor (cos, sin) and Chebyshev
+  // identities sin(2a) = 2 sin(a) cos(a), sin(3a) = 3 sin(a) - 4 sin^3(a).
   const double w = 2 * kPi * 400 / rate, cw = std::cos(w), sw = std::sin(w);
   double hc = 1, hs = 0;
   for (size_t k = 0; k < n; ++k) {
@@ -268,7 +299,7 @@ std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
     const double nc = hc * cw - hs * sw;
     hs = hs * cw + hc * sw;
     hc = nc;
-    if ((k & 4095) == 0) {  // keep the phasor on the unit circle
+    if ((k & 4095) == 0) {  // Renormalize periodically against rounding drift.
       const double r = std::sqrt(hc * hc + hs * hs);
       hc /= r;
       hs /= r;
@@ -283,8 +314,8 @@ std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
     x[k] += env * (hum + hiss + crackle);
   }
 
-  // Feedback as the handset keys: a tone near the speaker's resonance that
-  // swells and dies within 0.4 s.
+  // Handset key-up feedback: brief sine-squared swell near speaker resonance
+  // over the first 0.4 s.
   if (pf.squeal > 0) {
     const double f = pf.resHz * (1.3 + 0.3 * rnd.unit());
     const size_t len = std::min(n, static_cast<size_t>(0.4 * rate));
@@ -302,7 +333,8 @@ std::vector<int16_t> agePa(const std::vector<int16_t>& in, int rate,
 
 double loudnessDbfs(const std::vector<int16_t>& pcm, int rate) {
   if (pcm.empty() || rate < 8000) return -100;
-  // Weighted like hearing: less below 60 Hz, more in the presence range.
+  // ITU-R BS.1770-inspired K-weighting (60 Hz HPF + +4 dB high shelf at
+  // 1.5 kHz) integrated over 400 ms blocks.
   Biquad hp = Biquad::highPass(60, rate, 0.5);
   Biquad shelf = Biquad::highShelf(1500, rate, 4);
   const size_t block = static_cast<size_t>(0.4 * rate);
@@ -319,8 +351,9 @@ double loudnessDbfs(const std::vector<int16_t>& pcm, int rate) {
     }
   }
   if (inBlock > block / 4) blocks.push_back(sum / static_cast<double>(inBlock));
-  // Gates: silence (below -70 dBFS), then everything 10 dB under the rest's
-  // mean, so pauses between sentences don't count.
+  // Two-stage gating (like ITU-R BS.1770): discard blocks below -70 dBFS
+  // (1e-7), then discard blocks more than 10 dB (0.1x) under the ungated mean
+  // so speech pauses do not lower the reading.
   auto meanAbove = [&](double floor) {
     double s = 0;
     int c = 0;
@@ -334,10 +367,11 @@ double loudnessDbfs(const std::vector<int16_t>& pcm, int rate) {
   return 10 * std::log10(gated > 0 ? gated : ungated);
 }
 
-void normalizeLoudness(std::vector<int16_t>& pcm, int rate, double targetDbfs) {
+void normalizeLoudness(std::vector<int16_t>& pcm, int rate, double targetDbfs,
+                       bool boostOnly) {
   const double now = loudnessDbfs(pcm, rate);
   if (now <= -99) return;
-  const double db = std::clamp(targetDbfs - now, -20.0, 15.0);
+  const double db = std::clamp(targetDbfs - now, boostOnly ? 0.0 : -20.0, 15.0);
   if (std::fabs(db) < 0.1) return;
   const double g = std::pow(10.0, db / 20.0);
   for (int16_t& v : pcm) v = toSample(v / 32768.0 * g);
@@ -353,12 +387,12 @@ std::vector<int16_t> cabinAcoustics(const std::vector<int16_t>& in, int rate) {
   std::vector<double> x = toDoubles(in);
   const double inLevel = rms(x);
 
-  // Body: a low shelf below about 220 Hz.
+  // Stage 1: low-shelf body boost below ~220 Hz.
   Biquad body = Biquad::lowShelf(220, rate, 3.5);
   for (double& v : x) v = body.run(v);
 
-  // Ceiling speakers spread along the cabin: each ear hears the nearest one
-  // first and the others a few milliseconds later, a little duller.
+  // Stage 2: early reflections from ceiling speakers spaced along the cabin
+  // (asymmetric L/R tap delays in ms, damped above 5 kHz).
   struct Tap {
     double ms, gain;
   };
@@ -373,8 +407,9 @@ std::vector<int16_t> cabinAcoustics(const std::vector<int16_t>& in, int rate) {
     const size_t d = std::min(ring - 1, static_cast<size_t>(ms * 0.001 * rate));
     return hist[(head + ring - d) % ring];
   };
-  // The room: four delay lines mixed by a Hadamard matrix, each losing what
-  // a 0.5 s decay asks for and its highs on every pass.
+  // Stage 3: 4-channel Hadamard Feedback Delay Network (FDN) reverb (~0.5 s
+  // RT60). Mutually prime delay lengths at 44.1 kHz avoid metallic comb modes;
+  // per-line one-pole damping rolls off highs on each pass.
   constexpr double kRt60 = 0.5;
   const double scale = rate / 44100.0;
   const size_t lens[4] = {static_cast<size_t>(1301 * scale) + 1,
@@ -418,7 +453,7 @@ std::vector<int16_t> cabinAcoustics(const std::vector<int16_t>& in, int rate) {
     right[k] = kDry * x[k] + toneR + kWet * (o[1] + o[3]);
   }
 
-  // Back to the input's loudness, then the soft limiter.
+  // Match stereo output RMS to input level before soft-limiting.
   double sum = 0;
   for (size_t k = 0; k < n; ++k)
     sum += 0.5 * (left[k] * left[k] + right[k] * right[k]);

@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_types.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_types.h"
 
 #include "core/strings.h"
@@ -40,6 +37,8 @@ const CockpitTerms& terms() {
     CockpitTerms c;
     c.fms = "FMC";
     c.cabinCallButtons = "the overhead ATTEND button";
+    c.noSmokingSwitch = "NO SMOKING (CHIME)";
+    c.payloadPlace = "the EFB";
     c.leversAtTakeoff = "thrust levers at takeoff thrust";
     c.takeoffPowerCue = "TO/GA engaged";
     c.touchdownCue = "the air/ground sensor";
@@ -48,23 +47,21 @@ const CockpitTerms& terms() {
   return t;
 }
 
-AircraftType makeType(Model m, const Options& o, int cabinSeats) {
+AircraftType makeType(Model m, const Options&) {
   AircraftType t;
   t.terms = terms();
-  t.cockpitTakesInterphone = false;  // D-33
-  t.lead = o.b738;
+  // 737 audio panels have no interphone receiver (docs/VP_SPEC.md, D-33).
+  t.cockpitTakesInterphone = false;
   switch (m) {
     case Model::B736:
       t.id = "b736";
       t.tags = {"B736"};
       t.typeFactor = 0.7f;
-      t.lead = o.b736;
       break;
     case Model::B737:
       t.id = "b737";
       t.tags = {"B737"};
       t.typeFactor = 0.8f;
-      t.lead = o.b737;
       break;
     case Model::B738:
     case Model::Unknown:
@@ -77,13 +74,11 @@ AircraftType makeType(Model m, const Options& o, int cabinSeats) {
       t.id = m == Model::B739 ? "b739" : "b739er";
       t.tags = {"B739"};
       t.typeFactor = m == Model::B739 ? 1.1f : 1.15f;
-      t.lead = o.b739;
       break;
   }
   t.designators = t.tags;
   t.label = modelName(m == Model::Unknown ? Model::B738 : m);
   t.specific = t.tags.back();
-  if (cabinSeats > 0) t.lead.seats = cabinSeats;
   return t;
 }
 

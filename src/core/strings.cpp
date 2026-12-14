@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/strings.h`; the interface is documented there.
 #include "core/strings.h"
 
 #include <algorithm>

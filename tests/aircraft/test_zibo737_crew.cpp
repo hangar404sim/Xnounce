@@ -1,5 +1,6 @@
-// The Zibo / LevelUp 737 crew's decisions: which command for which door and
-// light setting, and when (VP_SPEC § 4.7, docs/aircraft/zibo737.md § 6).
+// Unit tests for Zibo / LevelUp 737 cabin crew decisions: door and lighting
+// commands, timing, and external-change deferral
+// (docs/VP_SPEC.md § 4.7, docs/aircraft/zibo737.md § 6).
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -52,7 +53,7 @@ TEST_CASE("737 crew: closing sends the explicit close of each open door once") {
   CHECK(st.commands.size() == 2);
   CHECK(has(st, "sim/flight_controls/door_close_1"));
   CHECK(has(st, "sim/flight_controls/door_close_5"));
-  f.r.door[at(Door::L1)] = 0.5f;  // moving
+  f.r.door[at(Door::L1)] = 0.5f;  // In transit: must not re-send close.
   CHECK(f.tick(1).commands.empty());
   f.r.door[at(Door::L1)] = 0;
   f.r.door[at(Door::R1)] = 0;
@@ -70,7 +71,7 @@ TEST_CASE("737 crew: L1 waits until the airstairs are stowed") {
   Crew::Step st = f.tick(0);
   REQUIRE(st.commands.size() == 1);
   CHECK(st.commands[0] == kAirstairsToggle);
-  f.r.airstairRatio = 0.5f;  // stowing
+  f.r.airstairRatio = 0.5f;  // Still stowing: hold L1 close.
   CHECK(f.tick(10).commands.empty());
   f.r.airstairRatio = 0;
   f.r.airstairsHidden = 1;
@@ -87,7 +88,7 @@ TEST_CASE("737 crew: no door moves while Airside Services runs") {
   const Crew::Step st = f.tick(0);
   CHECK(st.commands.empty());
   REQUIRE(st.events.size() == 1);
-  CHECK(f.tick(1).events.empty());  // said once
+  CHECK(f.tick(1).events.empty());  // Deferral event is logged only once.
 }
 
 TEST_CASE(
@@ -120,7 +121,7 @@ TEST_CASE("737 crew: a door the user opens again is left to the user") {
   f.tick(0);
   f.r.door[at(Door::R1)] = 0;
   f.tick(8);
-  f.r.door[at(Door::R1)] = 1;  // catering wants it open
+  f.r.door[at(Door::R1)] = 1;  // Reopened externally (user or catering).
   const Crew::Step st = f.tick(20);
   CHECK(st.commands.empty());
   CHECK(f.tick(60).commands.empty());
@@ -160,7 +161,7 @@ TEST_CASE("737 crew: the Sleep preset steps the night/sleep button twice") {
   f.plan.light = CabinLight::NightCruise;
   CHECK(f.tick(0).commands.at(0) == "laminar/B738/cabin/pax_night_sleep");
   f.r.paxLighting = kNight;
-  CHECK(f.tick(0.25).commands.empty());  // settles first
+  CHECK(f.tick(0.25).commands.empty());  // Waits to settle before toggling.
   CHECK(f.tick(0.5).commands.at(0) == "laminar/B738/cabin/pax_night_sleep");
   f.r.paxLighting = kSleep;
   const Crew::Step st = f.tick(0.75);
@@ -174,11 +175,11 @@ TEST_CASE("737 crew: a cabin without a sleep setting gets night instead") {
   f.r.paxLighting = kCruise;
   f.plan.light = CabinLight::NightCruise;
   f.tick(0);
-  f.r.paxLighting = kNight;  // the -900's button stays at night
+  f.r.paxLighting = kNight;  // The 737-900 has no sleep state and stays Night.
   f.tick(0.25);
   f.tick(0.5);
   for (double t = 0.75; t < 5; t += 0.25) f.tick(t);
-  // Night is accepted, and nothing more is pressed.
+  // After retrying, Night is accepted as final and commands stop.
   for (double t = 5; t < 20; t += 0.25) CHECK(f.tick(t).commands.empty());
 }
 
@@ -186,12 +187,13 @@ TEST_CASE(
     "737 crew: lights changed by another plugin are left alone until the "
     "next stage (Run2(XN))") {
   Fixture f;
-  f.plan.light = CabinLight::NightCruise;  // night preset
+  f.plan.light = CabinLight::NightCruise;  // Default nightPreset selects Night.
   CHECK(has(f.tick(0), "laminar/B738/cabin/pax_night_sleep"));
   f.r.paxLighting = kNight;
   f.tick(1);
   CHECK(f.crew.lightsNote() == "night");
-  // An automatic lighting plugin presses white medium at 10,000 ft.
+  // Regression guard: an external lighting script changes lights mid-stage
+  // (e.g., switching to white medium at 10,000 ft).
   f.r.paxLighting = kWhiteMedium;
   Crew::Step st = f.tick(100);
   CHECK(st.commands.empty());
@@ -201,7 +203,7 @@ TEST_CASE(
         "next stage");
   CHECK(f.crew.lightsNote().find("another plugin") != std::string::npos);
   CHECK(f.tick(200).commands.empty());
-  // The next stage takes the lights back.
+  // Entering the next cabin stage resumes crew light control.
   f.plan.light = CabinLight::TakeoffLanding;
   CHECK(has(f.tick(300), "laminar/B738/cabin/pax_to_landing"));
 }

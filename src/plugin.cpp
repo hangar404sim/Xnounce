@@ -1,6 +1,6 @@
 /// @file
 /// X-Plane's entry points. Each one forwards to `App` inside `guarded`, so no
-/// exception ever reaches X-Plane (docs/ARCHITECTURE.md § 4).
+/// exception ever reaches X-Plane (docs/ARCHITECTURE.md § 4, rule 1).
 #include <XPLMDefs.h>
 
 #include <cstring>
@@ -10,9 +10,9 @@
 
 PLUGIN_API int XPluginStart(char* outName, char* outSig, char* outDesc) {
   std::strncpy(outName, "Xnounce " XN_VERSION, 255);
-  // The signature identifies the plugin to X-Plane and to other plugins. The
-  // plugin under its old name is found by its own signature, yosh.fxannounce
-  // (app/app.cpp).
+  // Stable signature identifying Xnounce to X-Plane and peer plugins. The
+  // legacy plugin is detected by its old signature, yosh.fxannounce, in
+  // src/app/app.cpp (docs/ARCHITECTURE.md § 5.1).
   std::strncpy(outSig, "nacelle.xnounce", 255);
   std::strncpy(outDesc,
                "Automatic cabin announcements from Fenix-format Airline Packs. "

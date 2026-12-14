@@ -82,6 +82,17 @@ cmake --build --preset release --target xn_ui_bench && ./build/release/xn_ui_ben
 ```
 In X-Plane, the Log tab shows the window's frame time and the model's refresh time.
 
+**README pictures:** they are drawn from the window's own code, never photographed in the simulator. `xn_shots` draws
+every tab in both themes from a made-up mid-boarding 737 (`tools/common/sample_model.cpp`) and writes
+`docs/img/window-<tab>-<theme>.png`; `tools/readme_art/render.sh` then lays out `docs/header.png` and the feature
+pictures `docs/img/ad-*.png` with headless Chrome. `xn_shots` needs stb_image_write, so it is built only when asked:
+```
+cmake --preset dev -DXN_SHOTS=ON && cmake --build --preset dev --target xn_shots
+./build/dev/xn_shots docs/img && tools/readme_art/render.sh
+cmake --preset dev -DXN_SHOTS=OFF
+```
+Look at every picture before you commit them.
+
 ## 4. Replaying a recorded flight
 ```
 ./build/dev/xn_replay Output/Xnounce/20261102-224735.xntrace.csv            # the whole story
@@ -94,9 +105,13 @@ that flight?". Use it for bug reports and to design the triggers of a new aircra
 ## 5. Code
 - **Where code goes:** see the rules in `ARCHITECTURE.md` § 1. In short: anything that names an aircraft's dataref or
   command lives in `src/aircraft/<id>/`; everything that can be pure (no X-Plane) is pure and tested.
-- **Comments** are full sentences in Doxygen form: `///` before every file (`@file`), type and public function,
-  saying what it is for, with references to the spec written out (VP_SPEC § 4.1a, D-18). Inside functions, comment
-  the reason where it isn't obvious.
+- **Comments** follow [Best practices for writing code comments](https://stackoverflow.blog/2021/12/23/best-practices-for-writing-code-comments/):
+  do not duplicate what the code already says; prefer clear code over comments explaining unclear code; dispel
+  confusion rather than causing it; explain unidiomatic or defensive code so it isn't "cleaned up"; link copied
+  algorithms and external or repository references (qualified paths such as `docs/VP_SPEC.md § 4.1a`,
+  `docs/VP_SPEC.md (D-18)`); explain the failure mode behind bug fixes; and mark incomplete work with `TODO`/`FIXME`.
+  Use Doxygen `///` for meaningful API and `@file` docs (skip boilerplate `Implements ...` headers on `.cpp` files)
+  and `//` for implementation comments inside functions.
 - **Formatting:** `tools/format.sh` formats every source file; `tools/format.sh --check` is what CI runs.
 - **API reference:** `cmake --build --preset dev --target apidocs` (needs Doxygen) writes
   `build/apidocs/html/index.html`. CI uploads it as the `apidocs` artifact of every run.

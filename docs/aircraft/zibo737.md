@@ -3,8 +3,7 @@
 **Scope:** the Zibo 737-800 and the LevelUp 737NG series: how Xnounce recognises them, and the datarefs and commands
 it reads. From 1.0.0 the purser runs on them; 0.3.5 only recognised them. The code is in `src/aircraft/zibo737/`:
 `zibo737_signals` decodes the raw values (shared with the scripted 737 flights of the tests), `zibo737_types` holds
-the models and the cockpit wording, `zibo737_options` the settings (Settings → Zibo / LevelUp, and the 737 rows of
-Boarding).
+the models and the cockpit wording, `zibo737_options` the settings (Settings → Zibo / LevelUp).
 
 **Sources:** the aircraft's own files: `B738_Datarefs.txt`, `B738_Commands.txt`, the xlua scripts and the strings
 of `zibomod.xpl`, for ZiboMod 4.05.35 and LevelUp 737NG 2.S1.51C. Both aircraft run the same systems: the same
@@ -48,7 +47,8 @@ without 6)*. Use: 1 Climb, 2–4 Cruise, 5 Descent, 6–7 Approach, 8 GoAround. 
 | NO SMOKING | `laminar/B738/toggle_switch/no_smoking_pos` (0 OFF, 1 AUTO, 2 ON) | the lit state is not published. Use: ON, or AUTO with the gear lever down (as the aircraft lights it). `laminar/B738/fms/no_smoking` is an aircraft option (signs, chimes only, off) |
 | Passenger doors | `737u/doors/L1` (forward left entry), `R1`, `L2`, `R2`, `L_mid`, `R_mid` (-900/-900ER), `emerg1`–`emerg4`; cargo `Fwd_Cargo`, `aft_Cargo` | 0 closed … 1 open. `laminar/B738/doors/status` is a status array (0 open, 1 moving, 2 closed) |
 | Slides | none | the 737NG's girt bars aren't modeled: no slide signal (`slidesKnown` false) |
-| Passengers | `laminar/B738/tab/zone1_payload` … `zone5_payload` (men, women, children per zone), `laminar/B738/std_pax_num` (seats per zone of the layout) | *(seen: zones 25+33+28+33+33 = 152, the SimBrief count; seats 27+42+36+42+42 = 189)*. Use: the sum of the zones; the seats are the type's seats for the boarding model. Boarding speed setting `laminar/B738/FMS/pax_time` (0 real, 1 long, 2 short) |
+| Passengers | `laminar/B738/tab/zone1_payload` … `zone5_payload` (men, women, children per zone), `laminar/B738/std_pax_num` (seats per zone of the layout) | *(seen: zones 25+33+28+33+33 = 152, the SimBrief count; seats 27+42+36+42+42 = 189)*. Use: the sum of the zones. Boarding speed setting `laminar/B738/FMS/pax_time` (0 real, 1 long, 2 short) |
+| Payload, cargo | the zones above, and `laminar/B738/tab/zone_cargo1_payload`, `zone_cargo2_payload` (kg, numbers) | Created by the tablet script on both aircraft (`B738.tablet.lua:2310-2316`, LevelUp `:2313-2319`); LevelUp's weight-and-balance adapter keeps them in step with `sim/flightmodel/weight/m_stations` (`B738.tablet_levelup_ng_wb_adapter.lua:103`). The EFB's payload page sets the zones at once; Airside counts them up one passenger at a time *(seen, Run3(XN))*. Use: payload = every zone entry + both cargo values, for the boarding trigger (VP_SPEC § 4.1a); cargo = the two cargo values. The cargo values are **assumed** kg until a flight confirms them |
 | AC power | `laminar/B738/electric/ac_tnsbus1_status`, `ac_tnsbus2_status` (transfer buses, 1 powered); `laminar/B738/electric/ife_pass_bus1`, `ife_pass_bus2` (IFE and passenger buses) | Use: powered when either transfer bus is |
 | AC source (the PA's cut-out, VP_SPEC § 4.6) | per bus: `laminar/B738/annunciator/gen_off_bus1/2` (unlit: the engine generator feeds it), `laminar/B738/electrical/apu_power_bus1/2` (the APU feeds it) | The annunciators read their brightness: **lit is anything above 0.01**; the LevelUp's read 0.05 lit with the panel lights dimmed *(seen, Run1(XN): 0.05 on ground power, 0 with the engine generators on)*. Use: 3 engine generator, 2 APU, 1 ground power (powered by neither), 0 unpowered; the id is bus 1 × 10 + bus 2. A change while powered is a transfer *(Run1(XN): GPU → APU at 1112 s read 11 → 22 once decoded this way)* |
 | Parking brake, chocks | `laminar/B738/parking_brake_pos` (1 set); `laminar/B738/fms/chock_status` (1 placed) | |
@@ -68,7 +68,9 @@ without 6)*. Use: 1 Climb, 2–4 Cruise, 5 Descent, 6–7 Approach, 8 GoAround. 
 ## 3. Cabin calls and the interphone
 - **Cockpit to cabin:** the overhead ATTEND button, command `laminar/B738/push_button/attend` *(seen: a command, not
   a dataref)*, native (position `laminar/B738/push_button/attend_pos`, read-only; it sounds the attendant call for
-  2.5 s). It is the 737's cabin call button for VP_SPEC § 4.3a. GRD CALL
+  2.5 s). It is the 737's cabin call button for VP_SPEC § 4.3a: the pilots' call for the crew's attention (halving
+  the loading, three presses to complete boarding, Turbulence in the climb and cruise; it never starts boarding). The
+  routine cues come from the NO SMOKING (CHIME) switch. GRD CALL
   (`laminar/B738/push_button/grd_call`) calls the ground crew and would only be logged.
 - **Cabin to cockpit:** the CALL light, `laminar/B738/annunciator/cabin_call_annun` (recorded only). Xnounce's
   interphone call isn't answered on the 737 (VP_SPEC § 4.3, D-33): the cockpit chime sounds once and the message
@@ -138,7 +140,10 @@ not published. *(Run1(XN): loading at 551 s, NO SMOKING OFF at 1403 s and ON at 
 149 on board at 1989 s, loaded at 2005 s.)*
 
 **Xnounce follows it** (VP_SPEC § 4.1c, D-29; `zibo737::AirsideFollow`): boarding starts on that rule, or on the
-first passenger counted if Xnounce missed the switch; BoardingComplete at state 3; DeboardingStarted at state 7
+first passenger counted if Xnounce missed the switch, also when boarding had already started from a payload change or
+a NO SMOKING double flick (Run3(XN): ATTEND had started boarding first and state 3 was ignored); states 1–2 before
+that are the service's *preparation* (cleaning, catering, cargo, fuel), when the music before boarding may start;
+BoardingComplete at once at state 3; DeboardingStarted at state 7
 (or L1 opening at state 6); DeboardingComplete when it returns to 0 after 7. The trace records its state and what
 Xnounce made of it (`svc_state`, `svc_flags`). It never touches the cabin lights, CABIN READY or the announcement options; the doors it opens and
 closes are listed in the tablet script (`B738_auto_flight`): cargo and L1 for loading, R1 and R2 for catering, L1

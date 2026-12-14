@@ -13,8 +13,9 @@
 namespace xn::purser_detail {
 
 constexpr size_t kTimelineRows = 300;
-constexpr double kSeatbeltDescentWindow =
-    180;  // no SeatbeltSignOn this close to DescentStarted (§ 4.1)
+/// Seconds around DescentStarted during which SeatbeltSignOn is suppressed
+/// (docs/VP_SPEC.md § 4.1).
+constexpr double kSeatbeltDescentWindow = 180;
 
 inline bool atLeast(Phase p, Phase q) {
   return static_cast<int>(p) >= static_cast<int>(q);
@@ -36,21 +37,32 @@ inline std::string hmm(double s) {
   return buf;
 }
 
-constexpr double kBoardingJitter = 0.15;  // +/- of the boarding length (§ 4.1b)
-constexpr double kBoardingMaxFactor = 1.5;
+/// Random +/- fraction applied to the passenger loading estimate
+/// (docs/VP_SPEC.md § 4.1b).
+constexpr double kBoardingJitter = 0.15;
+/// Minimum seconds remaining before doors close after a mid-boarding OFP
+/// re-time.
 constexpr double kRetimeMinS = 60;
+/// Zulu-clock jump threshold (s) that re-evaluates the ETD during boarding
+/// (docs/VP_SPEC.md § 4.1a).
 constexpr double kClockJumpS = 300;
-constexpr double kLateStartS = 60;  // later than this is a late start
-constexpr double kSettleS = 10;     // settling after a load (§ 4.4)
-constexpr double kTaxiKt = 5;       // above this the aircraft taxies (§ 4.2)
-/// A loss of AC power longer than this is a power loss, not a transfer
-/// (VP_SPEC § 4.6, D-13).
+/// Window (s) within which three cabin calls complete boarding
+/// (docs/VP_SPEC.md § 4.3a, D-21).
+constexpr double kTripleCallS = 5;
+/// Seconds to wait after load/reset so X-Plane physics settle before inferring
+/// state (docs/VP_SPEC.md § 4.4).
+constexpr double kSettleS = 10;
+/// Groundspeed (kt) above which the aircraft counts as taxiing
+/// (docs/VP_SPEC.md § 4.2).
+constexpr double kTaxiKt = 5;
+/// AC power outage duration (s) beyond which it counts as a power loss rather
+/// than a bus transfer (docs/VP_SPEC.md § 4.6, D-13).
 constexpr double kPowerLossS = 3.0;
-/// Where the cockpit can't take the interphone, the message follows the
-/// chime after this long (§ 4.3, D-33).
+/// Delay (s) between chime and playback on aircraft whose cockpit cannot
+/// answer the interphone (docs/VP_SPEC.md § 4.3, D-33).
 constexpr double kUnansweredCallS = 2.0;
-/// A time that never comes: a followed boarding ends when the aircraft says
-/// so (§ 4.1c).
+/// Sentinel timestamp meaning no scheduled deadline while boarding follows the
+/// aircraft's turnaround service (docs/VP_SPEC.md § 4.1c).
 constexpr double kNever = 1e12;
 
 }  // namespace xn::purser_detail

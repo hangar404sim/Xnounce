@@ -1,6 +1,6 @@
 /// @file
-/// Playing what is queued, and the interphone call to the cockpit (VP_SPEC
-/// § 4.3).
+/// Playback queue dispatch and cockpit interphone call state machine
+/// (docs/VP_SPEC.md § 4.3).
 #include <algorithm>
 
 #include "core/log.h"
@@ -79,8 +79,9 @@ void Purser::runQueue(const SimState& s, const Settings& set) {
       finishCurrent(Outcome::Played);
       gapUntil_ = s.t + set.chainGap;
     } else if (acLostAt_ >= 0 && s.t - acLostAt_ >= kPowerLossS) {
-      // A power loss, not a transfer: the PA went silent with the power and
-      // the announcement is dropped. It counts as played (D-13).
+      // Sustained AC power loss (beyond bus-transfer window): drop the active
+      // announcement and treat it as completed so it does not repeat
+      // (docs/VP_SPEC.md § 4.6, D-13).
       out_.stop();
       finishCurrent(Outcome::PowerLost);
       gapUntil_ = s.t;
@@ -99,9 +100,10 @@ void Purser::runQueue(const SimState& s, const Settings& set) {
       ++it;
     }
   }
-  // D-13: nothing plays without AC power.
+  // Cabin PA requires AC power (docs/VP_SPEC.md (D-13)).
   if (!s.acPower || s.replay || s.t < gapUntil_) return;
-  // § 4.7: the aircraft's own announcement plays to its end first.
+  // Wait for the aircraft's own cabin PA to finish before starting a new item
+  // (docs/VP_SPEC.md § 4.7).
   const bool aircraftPa = s.aircraftPaPlaying == 1;
   if (aircraftPa != aircraftPaHeld_) {
     aircraftPaHeld_ = aircraftPa;
@@ -129,8 +131,9 @@ void Purser::runQueue(const SimState& s, const Settings& set) {
       continue;
     }
     if (*mode == Mode::Interphone) {
-      // § 4.3: the buzzer, then wait for the cockpit to answer, or, where
-      // the cockpit can't take the call, the message after the chime (D-33).
+      // Sound the call buzzer/chime and await a cockpit answer, or auto-play
+      // after kUnansweredCallS on aircraft that cannot answer
+      // (docs/VP_SPEC.md § 4.3, D-33).
       current_ = it;
       call_ = Call{};
       call_.active = true;

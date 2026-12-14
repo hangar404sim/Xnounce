@@ -1,6 +1,6 @@
 /// @file
 /// One Airline Pack file and its name, `Type[tag]…[tag]~Display Name.ogg`
-/// (VP_SPEC § 1.2, § 3.1).
+/// (docs/VP_SPEC.md § 1.2, § 3.1).
 #pragma once
 
 #include <optional>
@@ -22,7 +22,7 @@ struct SoundFile {
   bool legacy = false;
   std::string displayName;
 
-  // The tags by category (VP_SPEC § 3.1).
+  // Parsed tags by category (docs/VP_SPEC.md § 3.1).
   std::vector<std::string> aircraft;  ///< Aircraft tags, upper case.
   bool refuel = false;
   std::vector<TimeOfDay> times;
@@ -45,7 +45,7 @@ struct SoundFile {
 /// no type.
 std::optional<SoundFile> parseSoundFileName(std::string_view fileName);
 
-/// The tags written out again, for the window and the log.
+/// Formats `typeName` and `rawTags` back into `Type[tag]...` for UI and logs.
 std::string describeTags(const SoundFile& f);
 
 }  // namespace xn

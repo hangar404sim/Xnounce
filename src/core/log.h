@@ -47,7 +47,8 @@ class Log {
   mutable std::mutex mu_;
   LogLevel level_ = LogLevel::Info;
   std::string path_;
-  void* file_ = nullptr;  // the open FILE*
+  void* file_ =
+      nullptr;  // Opaque FILE* to avoid pulling <cstdio> into callers.
   std::function<void(const char*)> sink_;
   std::deque<LogLine> recent_;
 };

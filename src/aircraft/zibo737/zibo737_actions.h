@@ -1,13 +1,13 @@
 /// @file
-/// The Zibo / LevelUp 737's cabin actions (VP_SPEC § 4.7): the doors, the
-/// airstairs, the cabin lights, the Zibo's chime, and silencing the
-/// aircraft's own cabin crew announcements (on the LevelUp through X-Plane's
-/// FMOD Studio, on the Zibo through its crew volume).
+/// Zibo / LevelUp 737 cabin actions (docs/VP_SPEC.md § 4.7): doors,
+/// airstairs, cabin lights, Zibo's cabin chime, and silencing the aircraft's
+/// own cabin crew announcements (LevelUp via X-Plane's FMOD Studio; Zibo via
+/// its crew volume dataref).
 ///
-/// The decisions are in `zibo737_crew` (pure); this class reads the 737's
-/// datarefs, runs the commands and writes the options, on the main thread
-/// from the main flight loop only (docs/ARCHITECTURE.md § 4, rule 4). The
-/// datarefs and commands are listed in docs/aircraft/zibo737.md § 4 and § 6.
+/// Decision logic lives in `zibo737_crew` (pure); this class reads the 737's
+/// datarefs, invokes commands, and writes options on the main thread from the
+/// main flight loop only (docs/ARCHITECTURE.md § 4, rule 4). Datarefs and
+/// commands are listed in docs/aircraft/zibo737.md § 4 and § 6.
 #pragma once
 
 #include <XPLMUtilities.h>
@@ -28,15 +28,18 @@ namespace xn::zibo737 {
 
 class Actions : public CabinActions {
  public:
+  /// `options` must outlive `Actions`.
   explicit Actions(const Options& options);
-  Actions(const Actions&) = delete;  // the check list points into this object
+  Actions(const Actions&) = delete;
   Actions& operator=(const Actions&) = delete;
 
-  /// The aircraft is active: find the datarefs and commands and work out
-  /// which actions it allows. `zibo` is true on the Zibo, whose sound set has
-  /// a crew volume and a chime a plugin can use.
+  /// Resolves datarefs and commands and determines which actions the loaded
+  /// aircraft supports.
+  /// @param zibo True on Zibo (supports crew volume hold and native chime);
+  ///        false on LevelUp (uses FMOD event muting and X-Plane's chime).
   void activate(bool zibo);
-  /// The aircraft is gone: forget every handle. `release` came first.
+  /// Clears handles after the aircraft unloads; caller must call `release()`
+  /// first.
   void deactivate();
 
   std::vector<ActionStatus> status() const override;
@@ -54,10 +57,9 @@ class Actions : public CabinActions {
   void tryCheck(int row) override;
 
  private:
-  /// One option of the aircraft's own announcements, held at 0 while its
-  /// crew announcements are silenced.
+  /// Aircraft option held at 0 while crew announcements are silenced.
   struct Held {
-    const char* what;  ///< "captain's messages"
+    const char* what;  ///< Log label, e.g. "crew announcements volume".
     DataRef ref;
     OptionHold hold{0};
     bool zibOnly = false;
@@ -65,13 +67,14 @@ class Actions : public CabinActions {
   /// One row of the Aircraft check.
   struct Check {
     enum Kind { DoorRow, Stairs, Light, Chime, Option } kind;
-    int index = 0;  ///< The door, the light setting or the held option.
+    int index = 0;  ///< Door index, light-table index, or `held_` index.
   };
   struct Tried {
     int row = -1;
     bool live = false;  ///< Still waiting for the item to settle.
     std::string before;
-    double at = 0, settle = 0;
+    double at = 0,
+           settle = 0;  ///< Trigger time and settle duration, in sim seconds.
     std::string result;
   };
 
@@ -105,7 +108,8 @@ class Actions : public CabinActions {
   /// Zibo or when X-Plane's FMOD Studio can't be reached (`fmodWhy_`).
   std::unique_ptr<FmodEvents> fmod_;
   std::string fmodWhy_;
-  bool silencing_ = false;  ///< What the log last said.
+  bool silencing_ =
+      false;  ///< Last logged silencing state, to log transitions once.
 
   std::map<std::string, XPLMCommandRef> commands_;
   std::vector<Check> checkList_;

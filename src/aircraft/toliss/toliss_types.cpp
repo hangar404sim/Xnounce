@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/toliss/toliss_types.h`; the interface is documented
-/// there.
 #include "aircraft/toliss/toliss_types.h"
 
 #include "core/strings.h"
@@ -55,6 +52,8 @@ const CockpitTerms& terms() {
     c.answerInterphone = "pull CAB on the ACP";
     c.interphoneAnswered = "CAB answered";
     c.cabinCallButtons = "overhead CALLS: FWD, AFT, ALL...";
+    c.noSmokingSwitch = "NO SMOKING";
+    c.payloadPlace = "the ISCS";
     c.leversAtTakeoff = "thrust levers at FLX/TOGA";
     c.takeoffPowerCue = "ECAM flight phase T.O. power";
     c.touchdownCue = "ECAM flight phase";
@@ -63,11 +62,9 @@ const CockpitTerms& terms() {
   return t;
 }
 
-AircraftType makeType(Family f, bool neo, const Options& o) {
+AircraftType makeType(Family f, bool neo, const Options&) {
   AircraftType t;
   t.terms = terms();
-  // A type without its own boarding rows uses the A320's.
-  t.lead = o.a320;
   switch (f) {
     case Family::A319:
       t.id = "a319";
@@ -75,7 +72,6 @@ AircraftType makeType(Family f, bool neo, const Options& o) {
       t.designators = {"A319", "A19N"};
       t.typeFactor = 0.9f;
       t.label = "A319";
-      t.lead = o.a319;
       break;
     case Family::A320:
       t.id = "a320";
@@ -92,7 +88,6 @@ AircraftType makeType(Family f, bool neo, const Options& o) {
       t.designators = {"A321", "A21N"};
       t.typeFactor = 1.25f;
       t.label = neo ? "A321neo" : "A321";
-      t.lead = o.a321;
       break;
     case Family::A330:
       t.id = "a330";

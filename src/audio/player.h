@@ -1,6 +1,6 @@
 /// @file
-/// Plays announcements, music and the buzzer through `XPLMPlayPCMOnBus`.
-/// Main thread only (docs/ARCHITECTURE.md § 3, § 4 rule 6).
+/// Plays announcements, boarding music, and cockpit call chimes through
+/// `XPLMPlayPCMOnBus`. Main thread only (docs/ARCHITECTURE.md § 3, § 4 rule 6).
 #pragma once
 
 #include <cstdint>
@@ -23,43 +23,61 @@ class Player : public PurserOutput {
   Player(const Player&) = delete;
   Player& operator=(const Player&) = delete;
 
-  /// What to play from and how loud: refreshed every tick.
+  /// Updates external state pointers and selection context; called every main
+  /// tick. Pointers must remain valid until the next `setSource()` call.
   void setSource(const Pack* pack, const SelectContext& base,
                  const Settings* set, const SimState* sim, bool muted);
-  /// Volumes, pause and resume, waiting for decodes, the music playlist.
+  /// Per-frame tick (`dt` in seconds): updates channel volumes, deferred
+  /// fade-out stops, pause/resume, pending decodes, and the music playlist.
   void update(float dt);
-  void stopAll();
+  /// Stops every voice immediately and clears boarding music; `why` is logged.
+  /// The purser re-requests music if still desired (docs/VP_SPEC.md § 4.1).
+  void stopAll(const char* why);
+  /// Plays an ~8 s preview through the full hearing model for Settings Test
+  /// buttons (docs/ARCHITECTURE.md § 7): BoardingWelcome for PA, boarding
+  /// music from 30 s in, CabinSecured for interphone, or the cockpit chime.
+  /// Returns false (logging why) if muted, unpowered, that slot is busy, or
+  /// the pack has no matching file.
+  bool test(TestSound which);
+  /// Pre-queues the likely next announcement in `cache_` without advancing RNG.
   void prefetch(AnnType type, CallContext ctx);
-  /// The aircraft's cockpit call chime; null brings back the generated
-  /// Airbus buzzer.
+  /// Sets the cockpit call chime PCM; null restores the synthesized A320
+  /// buzzer.
   void setChimeSound(std::shared_ptr<PcmBuffer> pcm);
-  /// The power cut-out's gain (`PaPowerCut`), 0 to 1, for the cabin PA and
-  /// the music. The interphone and the buzzer don't follow it.
+  /// Sets the AC power cut-out multiplier (`PaPowerCut`, 0..1) for cabin PA
+  /// and music. Interphone and cockpit chime ignore power cut-outs.
   void setPowerGain(float g) { powerGain_ = g; }
-  /// The aircraft sounds the cabin's chime itself (VP_SPEC § 4.7): `chime()`
-  /// then only raises a request for the app instead of playing.
+  /// When true, `chime()` raises a request for the aircraft module instead of
+  /// playing PCM (docs/VP_SPEC.md § 4.7).
   void setOwnChime(bool own) { ownChime_ = own; }
-  /// True once per chime requested while the aircraft sounds its own.
+  /// Consumes and returns a pending chime request raised while `ownChime` is
+  /// on.
   bool takeChimeRequest() {
     const bool r = chimeRequested_;
     chimeRequested_ = false;
     return r;
   }
 
-  /// What plays now, for the window.
+  /// Snapshot of the active announcement for the UI.
   struct NowPlaying {
-    std::string label;  ///< Empty when nothing plays.
+    std::string label;  ///< Empty when idle.
     bool decoding = false, paused = false;
-    bool interphone = false;  ///< The interphone, not the cabin PA.
-    double pos = 0, dur = 0;  ///< Seconds.
+    bool interphone =
+        false;  ///< True for cockpit interphone, false for cabin PA.
+    double pos = 0,
+           dur = 0;  ///< Playback position and total duration (seconds).
   };
   NowPlaying nowPlaying() const;
   float progress() const;
   std::string musicLabel() const;
+  /// Last boarding music decode failure for the active pack
+  /// ("Pack/File.ogg: reason"), or empty. Shown on the Packs tab.
+  const std::string& musicProblem() const { return musicProblem_; }
   float lastGain() const { return lastPaGain_; }
 
-  /// X-Plane's completion callback. `key` packs the slot (2 bits), the
-  /// twin bit and the generation, so a late callback can be recognised.
+  /// Handles X-Plane's PCM completion callback. `key` packs slot (bits 0..1),
+  /// twin flag (bit 2), and generation (bits 3..), so stale callbacks are
+  /// ignored.
   void onChannelDone(uint64_t key);
 
   std::optional<std::string> play(AnnType type, CallContext ctx,
@@ -68,6 +86,7 @@ class Player : public PurserOutput {
   void stop() override;
   void chime() override;
   void setMusic(bool on) override;
+  bool musicOn() const override { return musicWanted_; }
   std::optional<Mode> peek(AnnType type, CallContext ctx) const override;
 
  private:
@@ -76,26 +95,29 @@ class Player : public PurserOutput {
     SoundKind kind = SoundKind::Pa;
     std::shared_ptr<PcmBuffer> pcm;
     std::string path, label;
-    void* channel = nullptr;  // the FMOD channel
-    unsigned gen = 0;         // a callback of an older generation is ignored
-    void* twin = nullptr;     // the muffled twin's channel, or null (§ 4.5)
+    void* channel = nullptr;  // Opaque FMOD_CHANNEL*, or null.
+    unsigned gen = 0;  // Incremented per start/halt to filter stale callbacks.
+    void* twin = nullptr;  // Closed-door muffled twin channel, or null
+                           // (docs/VP_SPEC.md § 4.5).
     unsigned twinGen = 0;
-    double pos = 0;       // seconds played
-    bool active = false;  // playing, waiting for its decode, or paused
-    bool held = false;    // stopped by us, to resume later
-    bool done = false;    // ended or failed
+    double pos = 0;       // Seconds played.
+    bool active = false;  // Claimed: playing, waiting for decode, or paused.
+    bool held =
+        false;  // Intentionally halted for pause/ducking; resume at pos.
+    bool done = false;  // Finished playback or failed.
+    double endAt = -1;  // Auto-stop position (s) for Test previews, or -1.
   };
   enum Slot { kPa = 0, kMusic = 1, kChime = 2, kSlots = 3 };
-  // The callback key: the slot in 2 bits, the twin bit, the generation.
+  // Bit 2 of the callback key identifies the muffled twin channel.
   static constexpr int kTwinBit = 4;
 
   bool startVoice(Voice& v, double from);
-  void haltVoice(Voice& v);  // stops, keeping the position
+  void haltVoice(Voice& v);  // Fades out and stops while keeping pos.
   void haltTwin(Voice& v);
-  /// Silences a channel and stops it a moment later, so it never clicks
-  /// (VP_SPEC § 4.6). `key` is its callback key.
+  // Mutes a channel to 0 and defers XPLMStopAudio to prevent clicks
+  // (docs/VP_SPEC.md § 4.6). `key` is its completion callback key.
   void fadeOut(void* channel, uint64_t key);
-  /// Stops the channels whose fade is over; all of them with `now`.
+  // Stops faded channels whose countdown expired, or all immediately if `now`.
   void stopFaded(float dt, bool now);
   bool wantsTwin(const Voice& v) const;
   float twinGainFor(const Voice& v) const;
@@ -103,6 +125,10 @@ class Player : public PurserOutput {
   int busFor(const Voice& v) const;
   float gainFor(const Voice& v) const;
   void nextMusicTrack();
+  // Advances to the next decoded track when a music track ends, or replays the
+  // current held buffer while the next track decodes so music never goes silent
+  // mid-boarding.
+  void musicTrackEnded();
   SelectContext ctxFor(CallContext c) const;
 
   DecodeCache& cache_;
@@ -113,6 +139,9 @@ class Player : public PurserOutput {
   const SimState* sim_ = nullptr;
   bool muted_ = false;
   bool musicWanted_ = false;
+  // True while the music slot plays an 8 s Settings Test preview.
+  bool musicTest_ = false;
+  std::string musicProblem_;
   std::string lastMusic_;
   std::map<int, std::string> lastByType_;
   mutable Rng rng_{12345};
@@ -121,17 +150,17 @@ class Player : public PurserOutput {
   float powerGain_ = 1;
   bool ownChime_ = false;
   bool chimeRequested_ = false;
-  /// Channels silenced and waiting to be stopped.
+  // Channels muted to 0 and awaiting deferred XPLMStopAudio.
   struct Fading {
     void* channel = nullptr;
     uint64_t key = 0;
-    float left = 0;  ///< Seconds until the stop.
+    float left = 0;  // Seconds remaining before stop.
   };
   std::vector<Fading> fading_;
 };
 
-/// Frees the buffers whose completion callback never came. XPluginStop
-/// only.
+/// Releases any parked PCM buffers whose completion callback never fired.
+/// Call from `XPluginStop` only.
 void releaseParkedAudio();
 
 }  // namespace xn

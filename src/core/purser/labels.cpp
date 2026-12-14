@@ -1,6 +1,7 @@
 /// @file
 /// What the purser tells the window: the stage and the "coming up" list.
 #include <algorithm>
+#include <cmath>
 
 #include "core/log.h"
 #include "core/purser/purser.h"
@@ -43,8 +44,18 @@ std::string Purser::stageLabel() const {
   if (f_.safetyQueued) return "Safety briefing";
   if (f_.armDoors) return "Doors armed";
   if (f_.boardingComplete) return "Boarding complete";
-  if (f_.boarding) return "Boarding";
-  if (f_.turnaroundAt >= 0) return "Turnaround";
+  if (f_.boarding) {
+    if (f_.waiting)
+      return zulu_ >= 0
+                 ? "Everyone aboard, doors close " +
+                       zuluLabel(std::round(zulu_ + (f_.closeAt - now_)))
+                 : "Everyone aboard, doors close in " + mmss(f_.closeAt - now_);
+    const double late = boardingDelay();
+    if (late >= 60)
+      return "Boarding, delayed " +
+             std::to_string(static_cast<int>(std::lround(late / 60))) + " min";
+    return "Boarding";
+  }
   return "At the gate";
 }
 
@@ -55,6 +66,8 @@ std::vector<PendingItem> Purser::pending() const {
     it.inSec = std::max(0.0, at - t);
     v.emplace_back(at, std::move(it));
   };
+  // Sort keys t + 1e6 (active stage conditions) and t + 2e6 (idle milestones)
+  // order condition-gated entries after timed ones.
   auto waits = [&](double rank, PendingItem it) {
     it.inSec = -1;
     v.emplace_back(t + rank, std::move(it));
@@ -77,16 +90,30 @@ std::vector<PendingItem> Purser::pending() const {
   for (const Item& i : queue_)
     timed(std::max(i.notBefore, t), ann(i.type, i.ctx));
   if (f_.boarding && !f_.boardingComplete) {
-    timed(f_.nextWelcome, ann(AnnType::BoardingWelcome));
+    if (!f_.waiting) timed(f_.nextWelcome, ann(AnnType::BoardingWelcome));
     if (f_.boardingFollowed) {
       waits(1e6, ann(AnnType::BoardingComplete, CallContext::Any, {},
                      "when the aircraft's turnaround service has loaded the "
                      "aircraft"));
     } else {
-      timed(f_.boardingEndAt, ann(AnnType::BoardingComplete));
-      waits(1e6,
-            ann(AnnType::BoardingComplete, CallContext::Any, {},
-                "sooner on beacon, pushback, engine start or a cabin call"));
+      // Omit "Everyone aboard" when loading finishes at or after doors-close
+      // time (docs/VP_SPEC.md § 4.1b).
+      if (!f_.waiting && f_.loadedAt + 1 < f_.closeAt)
+        timed(f_.loadedAt, milestone("Everyone aboard"));
+      timed(f_.closeAt,
+            ann(AnnType::BoardingComplete, CallContext::Any, "doors close"));
+      // Predict DepartureDelayed only when the active pack provides it
+      // (docs/VP_SPEC.md (D-35)).
+      if (!f_.delayCalled && f_.etdAt >= 0 &&
+          f_.closeAt > f_.etdAt + delayCallAfter_ &&
+          out_.peek(AnnType::DepartureDelayed, CallContext::Any))
+        timed(f_.etdAt + delayCallAfter_, ann(AnnType::DepartureDelayed));
+      waits(1e6, ann(AnnType::BoardingComplete, CallContext::Any, {},
+                     f_.waiting ? "sooner on a cabin call, beacon, pushback or "
+                                  "engine start"
+                                : "sooner on beacon, pushback, engine start or "
+                                  "three cabin calls; a cabin call halves the "
+                                  "loading"));
     }
   }
   if (!f_.armDoors && f_.boardingComplete)
@@ -106,24 +133,14 @@ std::vector<PendingItem> Purser::pending() const {
                                            "service boards the passengers"
                                          : svc_.stage));
   } else if (!f_.boarding && !f_.boardingComplete && !f_.armDoors &&
-             !f_.takeoff) {
-    if (mode_ == BoardingStart::Schedule && f_.sched == Sched::Waiting &&
-        zulu_ >= 0) {
-      const double until = secondsUntil(plan_.boardingAtSec, zulu_);
-      timed(t + std::max(0.0, until),
-            milestone("Boarding at " + zuluLabel(plan_.boardingAtSec) +
-                      " (SimBrief)"));
-    } else if (mode_ == BoardingStart::Call) {
-      waits(2e6, milestone("Boarding", "starts on a cabin call (" +
-                                           terms().cabinCallButtons + ")"));
-    } else {
-      char buf[128];
-      std::snprintf(buf, sizeof(buf),
-                    "starts %.0f s after a door is open at the gate with "
-                    "power, or on a cabin call",
-                    static_cast<double>(doorSettle_));
-      waits(2e6, milestone("Boarding", buf));
-    }
+             !f_.takeoff && !f_.hotStart && !f_.flightComplete) {
+    const std::string how = "starts on a payload change on " +
+                            terms().payloadPlace + ", or " +
+                            terms().noSmokingSwitch + " flicked twice";
+    waits(2e6,
+          milestone(startBy_ >= 0 ? "Start boarding by " + zuluLabel(startBy_)
+                                  : std::string("Boarding"),
+                    how));
   }
   if (f_.armDoorsFinished && !f_.safetyQueued && !f_.takeoff) {
     if (f_.movedAt >= 0)
@@ -137,9 +154,11 @@ std::vector<PendingItem> Purser::pending() const {
                                    "when the cabin check ends"));
   if (f_.takeoffSecuredQueued && !f_.takeoffCallsQueued && !f_.takeoff)
     waits(1e6, ann(AnnType::CrewTakeSeats, CallContext::Takeoff, {},
-                   f_.lineup ? "after the cabin call"
-                             : "on line-up: landing lights ON, strobe ON, or a "
-                               "cabin call while taxiing"));
+                   f_.lineup
+                       ? "after the line-up signal"
+                       : "on line-up: landing lights ON, strobe ON, or "
+                         "a " +
+                             terms().noSmokingSwitch + " flick while taxiing"));
   if (f_.afterTakeoffDue >= 0 && !f_.afterTakeoff)
     timed(f_.afterTakeoffDue, ann(AnnType::AfterTakeoff));
   if (f_.cabinServiceDue >= 0 && !f_.cabinService)
@@ -151,12 +170,11 @@ std::vector<PendingItem> Purser::pending() const {
                                    "when the cabin check ends, in the approach "
                                    "or below the ready height"));
   if (f_.landingSecuredQueued && !f_.landingCallsQueued && !f_.seatsLanding)
-    waits(1e6, ann(AnnType::CrewTakeSeats, CallContext::Landing, {},
-                   "on a NO SMOKING flick or the gear down"));
+    waits(1e6,
+          ann(AnnType::CrewTakeSeats, CallContext::Landing, {},
+              "on a " + terms().noSmokingSwitch + " flick or the gear down"));
   if (f_.deboarding && !f_.deboardComplete)
     timed(f_.deboardDone, ann(AnnType::DeboardingComplete));
-  if (f_.turnaroundAt >= 0 && !f_.boarding)
-    timed(f_.turnaroundAt, milestone("Next boarding"));
   std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) {
     return a.first < b.first;
   });

@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/log.h`; the interface is documented there.
 #include "core/log.h"
 
 #include <algorithm>

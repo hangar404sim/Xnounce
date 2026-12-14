@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/announcement.h`; the interface is documented there.
 #include "core/announcement.h"
 
 #include <cmath>
@@ -17,7 +15,7 @@ const char* kTypeNames[kAnnTypeCount] = {
     "CabinSecured",    "AfterTakeoff",      "SeatbeltSignOn",
     "SeatbeltSignOff", "CabinService",      "DescentStarted",
     "AfterLanding",    "DeboardingStarted", "DeboardingComplete",
-    "Decompression",
+    "Decompression",   "Turbulence",        "DepartureDelayed",
 };
 
 const char* kTypeLabels[kAnnTypeCount] = {
@@ -27,7 +25,7 @@ const char* kTypeLabels[kAnnTypeCount] = {
     "Cabin secured",     "After takeoff",      "Seatbelt sign on",
     "Seatbelt sign off", "Cabin service",      "Descent started",
     "After landing",     "Deboarding started", "Deboarding complete",
-    "Decompression",
+    "Decompression",     "Turbulence",         "Departure delayed",
 };
 
 struct Alias {
@@ -36,7 +34,7 @@ struct Alias {
   CallContext context;
 };
 
-// § 1.3, D-11.
+// Legacy Fenix aliases (docs/VP_SPEC.md § 1.3, D-11).
 const Alias kAliases[] = {
     {"CrewSeatsTakeoff", AnnType::CrewTakeSeats, CallContext::Takeoff},
     {"CrewSeatsLanding", AnnType::CrewTakeSeats, CallContext::Landing},
@@ -57,7 +55,6 @@ struct Hint {
 };
 const Hint kHints[] = {
     {"BoardingStarted", "BoardingWelcome"},
-    {"Turbulence", "SeatbeltSignOn"},
 };
 
 const char* kPhaseNames[] = {"PreFlight", "Takeoff",  "Climb", "Cruise",
@@ -124,6 +121,10 @@ Mode defaultMode(AnnType t) {
     default:
       return Mode::Manual;
   }
+}
+
+bool optionalType(AnnType t) {
+  return t == AnnType::Turbulence || t == AnnType::DepartureDelayed;
 }
 
 std::optional<TypeName> resolveTypeName(std::string_view name) {

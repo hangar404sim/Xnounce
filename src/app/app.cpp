@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/app/app.h`; the interface is documented there.
 #include "app/app.h"
 
 #include <XPLMDataAccess.h>
@@ -25,10 +23,9 @@ namespace xn {
 namespace {
 
 constexpr float kDetectInterval = 0.5f;
-/// How long to keep looking at a freshly loaded aircraft. Some aircraft
-/// register their datarefs several seconds after loading.
+// Seconds to keep polling after an aircraft loads; some aircraft register
+// their datarefs several seconds late.
 constexpr float kDetectWindow = 12.0f;
-/// The purser tick.
 constexpr float kMainInterval = 0.25f;
 
 double simSeconds() {
@@ -75,17 +72,14 @@ App::App()
       }) {}
 
 App::~App() {
-  // XPluginDisable has normally stopped everything. If it hasn't, nothing
-  // here may touch X-Plane: the player and the purser are leaked on purpose,
-  // because destroying them would. The pack scan thread is joined by
-  // PackService's destructor.
+  // XPluginDisable normally releases everything. If it did not, nothing here
+  // may touch X-Plane (docs/ARCHITECTURE.md § 4, rule 7), so purser_ and
+  // player_ are leaked intentionally because destroying them would call XPLM.
+  // PackService's destructor joins the scan thread safely.
   (void)purser_.release();
   (void)player_.release();
   if (cache_) cache_->shutdown();
 }
-
-// ---- lifecycle
-// ---------------------------------------------------------------
 
 void App::start() {
   XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
@@ -134,10 +128,15 @@ void App::enable() {
     modelDirty_ = true;
     applySettings();
     saveSettingsFile();
-    // The pack folders changed.
     if (settings_.packPaths != packs_.scannedPaths()) rescan();
   };
   model_.onResetSettings = [this] { store_.resetToDefaults(); };
+  model_.onTestSound = [this](int which) {
+    // Deferred to the next main tick so it can be refused if an announcement
+    // or call is active.
+    pendingTest_ = which;
+    modelDirty_ = true;
+  };
   model_.onTryCheck = [this](int row) {
     // Carried out by the next main tick (docs/ARCHITECTURE.md § 4, rule 4).
     if (active_ && module_)
@@ -164,7 +163,7 @@ void App::enable() {
   audioLoop_ = XPLMCreateFlightLoop(&a);
 
   cache_ = std::make_unique<DecodeCache>();
-  applySettings();  // gives the new cache its muffle cutoff
+  applySettings();  // Configure the new cache's muffle, PA aging, and shaping.
   player_ = std::make_unique<Player>(*cache_);
   purser_ = std::make_unique<Purser>(*player_);
   purser_->setEventSink([this](const TimelineRow& r) {
@@ -216,7 +215,8 @@ void App::stop() {
 }
 
 void App::onMessage(int msg, void* param) {
-  // A parameter of 0 means the user's aircraft.
+  // For XPLM_MSG_PLANE_* and LIVERY_LOADED, param 0 is the user's aircraft
+  // (nonzero indices are AI aircraft).
   const bool usersAircraft = reinterpret_cast<intptr_t>(param) == 0;
   switch (msg) {
     case XPLM_MSG_PLANE_LOADED:
@@ -238,7 +238,7 @@ void App::onMessage(int msg, void* param) {
     case XPLM_MSG_FMOD_BANK_UNLOADING:
       // X-Plane is rebuilding its sound banks: our channels are gone, and
       // the aircraft's sound handles too.
-      if (player_) player_->stopAll();
+      if (player_) player_->stopAll("X-Plane rebuilds its sound banks");
       if (module_)
         if (CabinActions* acts = module_->actions())
           acts->soundBanksUnloading();
@@ -247,9 +247,6 @@ void App::onMessage(int msg, void* param) {
       break;
   }
 }
-
-// ---- which aircraft
-// ------------------------------------------------------------
 
 void App::scheduleDetection(float seconds) {
   if (!detectLoop_ || FaultGuard::get().safeMode()) return;
@@ -278,7 +275,6 @@ float App::detectTick() {
     return 0.0f;
   }
 
-  // The first module that says "mine" takes the aircraft.
   AircraftModule* found = nullptr;
   Recognition recognition;
   for (const auto& m : modules_) {
@@ -289,8 +285,6 @@ float App::detectTick() {
     }
   }
   if (found && !recognition.supported) {
-    // A model the module knows but can't run on yet. Logged once per
-    // aircraft.
     if (active_) deactivate(recognition.dormantReason.c_str());
     dormantNote_ = recognition.cardNote;
     if (unsupportedLogged_ != aircraft.acfPath) {
@@ -304,7 +298,7 @@ float App::detectTick() {
     if (!active_ || aircraft.acfPath != aircraft_.acfPath ||
         aircraft.liveryPath != aircraft_.liveryPath)
       activate(*found, aircraft, recognition);
-    return 0.0f;  // done until the next aircraft or livery load
+    return 0.0f;  // Unschedule until the next aircraft or livery load.
   }
   if (simSeconds() < detectUntil_) return kDetectInterval;
   if (active_) deactivate("not a supported aircraft");
@@ -342,7 +336,7 @@ void App::activate(AircraftModule& module, const LoadedAircraft& aircraft,
       packs_.liveryConfig().overwater.value_or(settings_.overwaterDefault);
   powerCut_ = PaPowerCut(paSeed(aircraft_.tailNumber, "power"));
   if (player_) {
-    // The cabin's call chime: the aircraft's own sound, or the buzzer.
+    // nullptr tells Player to use its built-in Airbus call buzzer.
     std::shared_ptr<PcmBuffer> chime;
     if (const std::string rel = module.chimeSound(); !rel.empty()) {
       DecodeResult d = decodeWav(xpRoot_ + rel);
@@ -389,12 +383,10 @@ void App::deactivate(const char* why, bool aircraftGone) {
   settings_.windowVisible = visible;
   hiddenWhenDormant_ = visible;
   recorder_.close();
-  if (player_) player_->stopAll();
+  if (player_) player_->stopAll("the supported aircraft is gone");
   if (purser_) purser_->reset();
   if (player_) player_->setOwnChime(false);
   if (module_) {
-    // What the cabin actions changed in the aircraft goes back, unless the
-    // aircraft is gone.
     if (CabinActions* acts = module_->actions()) acts->release(aircraftGone);
     module_->deactivate();
   }
@@ -416,7 +408,7 @@ void App::enterSafeMode() {
     if (CabinActions* acts = module_->actions()) acts->release(false);
   if (player_) player_->setOwnChime(false);
   recorder_.close();
-  if (player_) player_->stopAll();
+  if (player_) player_->stopAll("Xnounce is disabled");
   updateMenu();
 }
 
@@ -443,18 +435,15 @@ std::string App::flyingIcao() const {
   return toUpper(sim_.acfIcao.empty() ? aircraft_.acfIcao : sim_.acfIcao);
 }
 
-// ---- packs
-// ---------------------------------------------------------------------
-
 void App::startScan() { packs_.startScan(settings_.packPaths); }
 
 void App::pollScan() {
   const bool fresh = packs_.poll([this] {
-    if (player_) player_->stopAll();
+    if (player_) player_->stopAll("the Airline Packs were scanned again");
   });
   if (!fresh || !active_) return;
-  // A locked pack stays the same pack in the new library when it still
-  // exists. Otherwise the pack is chosen again.
+  // Swapping the library invalidated the old Pack pointer; re-bind a locked
+  // pack by name if it still exists.
   if (purser_ && purser_->packLocked() &&
       packs_.keepPack(packs_.packBeforeScan()))
     return;
@@ -487,12 +476,9 @@ SelectContext App::selectContext() const {
   return c;
 }
 
-// ---- the flight
-// ----------------------------------------------------------------
-
 void App::resetFlight(const char* why) {
   logInfo("flight reset: %s", why);
-  if (player_) player_->stopAll();
+  if (player_) player_->stopAll(why);
   if (purser_) purser_->reset();
   havePos_ = false;
   refuel_.reset();
@@ -510,14 +496,15 @@ void App::trackRefuel() {
 
 void App::trackPosition() {
   if (sim_.lat == 0 && sim_.lon == 0) return;
-  // Replay moves the aircraft along the recording and back: that is not a new
-  // flight (VP_SPEC § 4.4, Run1(XN)). The position is taken afresh when the
-  // replay ends.
+  // Replay scrubs the aircraft along the recording and back, which would
+  // otherwise look like a > 1 NM teleport and trigger a spurious flight reset
+  // (docs/VP_SPEC.md § 4.4). Re-seed the position once replay ends.
   if (sim_.replay) {
     havePos_ = false;
     return;
   }
   if (havePos_) {
+    // Equirectangular distance in NM (60 NM/deg), sufficient for a 1 NM jump.
     const double dLat = (sim_.lat - lastLat_) * 60.0;
     const double dLon = (sim_.lon - lastLon_) * 60.0 *
                         std::cos(sim_.lat * 3.14159265358979 / 180.0);
@@ -538,12 +525,11 @@ float App::mainTick(float elapsed) {
   if (!active_ || !module_ || FaultGuard::get().safeMode()) return 0.0f;
   pollScan();
 
-  // The snapshot: X-Plane's own values, then the aircraft's.
   sim_ = common_.read(elapsed, module_->cabinGeometry());
   module_->read(sim_);
-  // VP_SPEC § 4.4: Xnounce sleeps while X-Plane replays. The player holds
-  // the sound (it reads the same snapshot), the clock stands still, and
-  // nothing is decided or recorded until the replay ends.
+  // docs/VP_SPEC.md § 4.4: Xnounce sleeps during replay. Player holds playback
+  // (via audioTick reading the same snapshot), the purser clock stands still,
+  // and nothing is decided or recorded until replay ends.
   if (sim_.replay != inReplay_) {
     inReplay_ = sim_.replay;
     logInfo("%s", inReplay_ ? "replay: Xnounce sleeps until it ends"
@@ -552,8 +538,10 @@ float App::mainTick(float elapsed) {
       recorder_.event(sim_.t, inReplay_ ? "replay started" : "replay ended");
   }
   if (inReplay_) {
-    trackPosition();  // forgets the position: the replay's jumps aren't a
-                      // new flight
+    if (pendingTest_ >= 0)
+      logInfo("audio: test sound refused: X-Plane replays the flight");
+    pendingTest_ = -1;
+    trackPosition();  // Clear last position so exiting replay isn't a teleport.
     refreshModel();
     return kMainInterval;
   }
@@ -563,27 +551,35 @@ float App::mainTick(float elapsed) {
   trackRefuel();
   trackPosition();
 
-  // The flight plan: its check here, the boarding plan, the pack it names.
   plans_.setBoardingBegun(purser_ && purser_->boardingBegun());
   plans_.tick(sim_, purser_ && purser_->tookOff(), type_, flyingIcao());
   if (plans_.callsign() != packs_.resolvedCallsign())
     resolvePackNow("SimBrief OFP changed");
 
-  // The purser decides and the player plays from the active pack with the
-  // tags that hold right now.
   player_->setSource(packs_.pack(), selectContext(), &settings_, &sim_,
                      muted_ || !settings_.enabled);
   purser_->setAircraft(type_);
   purser_->setBoardingPlan(plans_.plan());
   {
-    // The aircraft may sound the cabin's chime itself (VP_SPEC § 4.7).
+    // Inform Player before ticking so it queues a chime request instead of
+    // playing its own when the aircraft chimes itself (docs/VP_SPEC.md § 4.7).
     CabinActions* acts = module_->actions();
     player_->setOwnChime(acts && acts->ownChime());
   }
   purser_->tick(sim_, settings_);
   runCabinActions();
+  // Deferred Settings Test button (docs/ARCHITECTURE.md § 7).
+  if (pendingTest_ >= 0) {
+    const int which = pendingTest_;
+    pendingTest_ = -1;
+    if (purser_->current() || purser_->calling())
+      logInfo("audio: test sound refused: an announcement or a call is on");
+    else
+      player_->test(static_cast<TestSound>(which));
+  }
   {
-    // The next flight unlocks the pack (VP_SPEC § 1.4).
+    // Re-resolve when transitioning out of a locked flight so pending livery or
+    // OFP changes take effect (docs/VP_SPEC.md § 1.4).
     const bool locked = purser_->packLocked();
     if (packWasLocked_ && !locked) resolvePackNow("next flight");
     packWasLocked_ = locked;
@@ -614,9 +610,10 @@ float App::audioTick(float elapsed) {
   player_->setPowerGain(powerCut_.update(simSeconds(), sim_.acPower,
                                          sim_.acSource, settings_.paCutout));
   player_->update(elapsed);
-  // The aircraft's own announcements are silenced as each one starts.
+  // Run per-frame so aircraft announcements are muted as soon as each starts
+  // (docs/ARCHITECTURE.md § 4, rule 9).
   if (CabinActions* acts = module_->actions()) acts->everyFrame(simSeconds());
-  return -1.0f;  // every frame
+  return -1.0f;  // XPLM: invoke every frame.
 }
 
 void App::recordTrace() {
@@ -629,7 +626,6 @@ void App::recordTrace() {
         outputDir_ + "Xnounce" + XPLMGetDirectorySeparator() + name;
     if (recorder_.open(path)) {
       logInfo("recording trace to %s", path.c_str());
-      // A new trace starts with the plan's current state.
       for (const std::string& line : plans_.traceIntro())
         recorder_.event(sim_.t, line);
     } else {
@@ -661,9 +657,6 @@ void App::onObservedCommand(const ObservedCommand& command) {
   if (command.cabinCall && purser_ && active_ && !FaultGuard::get().safeMode())
     purser_->cabinCall();
 }
-
-// ---- the window
-// ----------------------------------------------------------------
 
 void App::uiRefresh() {
   if (!enabled_) return;
@@ -725,6 +718,8 @@ void App::refreshModel() {
     view.now.paused = now.paused;
     view.now.interphone = now.interphone;
     view.now.music = player_->musicLabel();
+    if (view.now.music.empty() && !player_->musicProblem().empty())
+      view.now.music = "off (skipped " + player_->musicProblem() + ")";
   }
   view.refueling = refuel_.refueling(sim_.t);
   view.overwater = overwater_;
@@ -737,9 +732,6 @@ void App::refreshModel() {
   view.recorderPath = model_.recorderPath;
   presentActive(model_, view);
 }
-
-// ---- actions
-// -------------------------------------------------------------------
 
 void App::toggleWindow() {
   hiddenWhenDormant_ = false;
@@ -790,9 +782,6 @@ void App::updateMenu() {
   commands_.updateMenu(state);
 }
 
-// ---- settings
-// ------------------------------------------------------------------
-
 void App::loadSettingsFile() {
   const SettingsStore::Loaded loaded =
       store_.load(settingsPath_, legacySettingsPath_);
@@ -813,20 +802,20 @@ void App::saveSettingsFile() {
 void App::applySettings() {
   Log::get().setLevel(
       static_cast<LogLevel>(std::clamp(settings_.logLevel, 0, 3)));
-  // The muffled copies are only needed while the door actually muffles.
+  // 0 Hz disables generating muffled copies when door muffling is off.
   if (cache_)
     cache_->setMuffleCutoff(settings_.muffle && settings_.realisticHearing
                                 ? settings_.muffleCutoffHz
                                 : 0.0f);
-  // The PA of this airframe; a livery can keep its PA clean.
+  // A livery can opt out via pa_effects = off for packs pre-recorded as old PA.
   if (cache_) {
     const bool clean =
         active_ && packs_.liveryConfig().paEffects.value_or(true) == false;
     cache_->setPaAging(
         clean ? PaPreset::Modern
               : resolvePaPreset(settings_.paPreset, aircraft_.tailNumber),
-        aircraft_.tailNumber);
-    cache_->setShaping(settings_.loudness, settings_.cabinAcoustics);
+        aircraft_.tailNumber, std::clamp(settings_.paWear, 0.0f, 1.0f));
+    cache_->setShaping(settings_.boostQuiet, settings_.cabinAcoustics);
   }
 }
 

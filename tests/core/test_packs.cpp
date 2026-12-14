@@ -1,6 +1,5 @@
-// Airline Packs: file names, legacy names, the Fenix tag rules for choosing a
-// file, the airline table and which pack is active (VP_SPEC § 1, § 3). The
-// last cases use the developer's local packs when they are configured.
+// Airline Pack parsing, legacy aliases, tag/variant selection, airline table
+// lookup, and pack resolution (docs/VP_SPEC.md § 1, § 3).
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -36,7 +35,7 @@ Pack makePack(const std::string& name,
   return p;
 }
 
-// The ToLiss type table is the test fixture for aircraft tags.
+// Reuses ToLiss aircraft types as a fixture for hierarchical aircraft tags.
 using toliss::Family;
 
 SelectContext ctxFor(Family fam, bool neo, TimeOfDay t) {
@@ -53,7 +52,6 @@ std::string pick(const Pack& p, AnnType t, const SelectContext& c,
   return s.file ? s.file->relPath : std::string("(none)");
 }
 
-// the developers local airline packs empty when there are none
 std::string packsDir() { return xn::testing::localDir("packs").string(); }
 
 }  // namespace
@@ -72,7 +70,8 @@ TEST_CASE("file names: type, tags, display name") {
   CHECK(f->mode == Mode::Prerecorded);
   CHECK(f->displayName == "Welcome passengers");
 
-  // tags after belong to the display name fenix calls it incorrect
+  // Tags after '~' belong to the display name and are not parsed
+  // (docs/VP_SPEC.md § 1.2).
   f = parseSoundFileName("BoardingWelcome~Welcome passengers[Prerecorded].ogg");
   REQUIRE(f);
   CHECK(!f->mode);
@@ -117,7 +116,8 @@ TEST_CASE("legacy names map to Fenix types with a call context") {
   CHECK(parseSoundFileName("CallCabinSecureTakeoff.ogg")->effectiveMode() ==
         Mode::Interphone);
   CHECK(parseSoundFileName("DescentSeatbelt.ogg")->type ==
-        AnnType::DescentStarted);  // ejus spelling
+        AnnType::DescentStarted);  // Singular spelling used by some community
+                                   // packs (e.g., EJU).
   CHECK(parseSoundFileName("DescentSeatbelts.ogg")->type ==
         AnnType::DescentStarted);
   CHECK(parseSoundFileName("FastenSeatbelt.ogg")->type ==
@@ -132,12 +132,17 @@ TEST_CASE("legacy names map to Fenix types with a call context") {
 TEST_CASE(
     "names from other announcer tools stay custom, with a rename hint (VP_SPEC "
     "1.2, public 0.2.0 issue)") {
-  // not fenix types or legacy names checked against the guides fcac legacy list
+  // Not Fenix types or legacy aliases (docs/VP_SPEC.md § 1.2–1.3).
   CHECK(!parseSoundFileName("BoardingStarted.ogg")->type);
-  CHECK(!parseSoundFileName("Turbulence.ogg")->type);
+  CHECK(!parseSoundFileName("LandingGreat.ogg")->type);
   CHECK(std::string(fenixRenameHint("BoardingStarted")) == "BoardingWelcome");
-  CHECK(std::string(fenixRenameHint("turbulence")) == "SeatbeltSignOn");
+  CHECK(fenixRenameHint("LandingGreat") == nullptr);
   CHECK(fenixRenameHint("GalleyClosed") == nullptr);
+  // Universal Announcer types recognized and played when present
+  // (docs/VP_SPEC.md § 2, D-35).
+  CHECK(parseSoundFileName("Turbulence.ogg")->type == AnnType::Turbulence);
+  CHECK(parseSoundFileName("DepartureDelayed[B738].ogg")->type ==
+        AnnType::DepartureDelayed);
 
   namespace fs = std::filesystem;
   const fs::path root = fs::temp_directory_path() / "xn_test_custom_packs";
@@ -145,7 +150,7 @@ TEST_CASE(
   fs::remove_all(root, ec);
   fs::create_directories(root / "WZZ");
   for (const char* name :
-       {"BoardingStarted.ogg", "Turbulence.ogg", "Turbulence[1].ogg",
+       {"BoardingStarted.ogg", "LandingGreat.ogg", "LandingGreat[1].ogg",
         "GalleyClosed.ogg", "BoardingWelcome.ogg"})
     std::ofstream(root / "WZZ" / name) << "x";
   const PackLibrary lib = scanPacks({root.string()});
@@ -154,7 +159,7 @@ TEST_CASE(
   const Pack& p = lib.packs[0];
   const std::vector<std::string> custom = p.customTypes();
   CHECK(custom == std::vector<std::string>{"BoardingStarted", "GalleyClosed",
-                                           "Turbulence"});
+                                           "LandingGreat"});
   auto warned = [&](const std::string& text) {
     return std::any_of(p.warnings.begin(), p.warnings.end(),
                        [&](const std::string& w) {
@@ -164,9 +169,9 @@ TEST_CASE(
   CHECK(warned(
       "BoardingStarted.ogg: 'BoardingStarted' is not a Fenix announcement "
       "type, not played (rename to BoardingWelcome to use it)"));
-  CHECK(
-      warned("Turbulence.ogg: 'Turbulence' is not a Fenix announcement type, "
-             "not played (rename to SeatbeltSignOn to use it)"));
+  CHECK(warned(
+      "LandingGreat.ogg: 'LandingGreat' is not a Fenix announcement type, "
+      "not played"));
   CHECK(
       warned("GalleyClosed.ogg: 'GalleyClosed' is not a Fenix announcement "
              "type, not played (FAP-only in Fenix)"));
@@ -194,14 +199,15 @@ TEST_CASE("selection: most matching tags wins, every category must hold") {
   c.refueling = true;
   CHECK(pick(dlh, AnnType::BoardingWelcome, c) ==
         "BoardingWelcome[Refueling][Evening].ogg");
-  c.time = TimeOfDay::Night;  // nothing for night d-28 nearest time
+  c.time = TimeOfDay::Night;  // No Night file; falls back to nearest time of
+                              // day (docs/VP_SPEC.md (D-28)).
   c.localHour = 1.0;
   CHECK(pick(dlh, AnnType::BoardingWelcome, c) ==
         "BoardingWelcome[Refueling][Evening].ogg");
   c.localHour = 5.0;
   CHECK(pick(dlh, AnnType::BoardingWelcome, c) ==
         "BoardingWelcome[Refueling][Morning].ogg");
-  // the untagged file fits at night so no time fallback
+  // An untagged file matches Night directly, taking precedence over fallback.
   CHECK(pick(dlh, AnnType::DescentStarted, c) == "DescentSeatbelts.ogg");
   c.time = TimeOfDay::Evening;
   CHECK(pick(dlh, AnnType::DescentStarted, c) ==
@@ -227,7 +233,8 @@ TEST_CASE("selection: aircraft type tags are hierarchical") {
   CHECK(pick(ual, AnnType::SafetyBriefing,
              ctxFor(Family::A319, false, TimeOfDay::Morning)) ==
         "SafetyBriefing[A319].ogg");
-  // specific tag beats the family tag on a neo family still plays on the ceo
+  // Specific aircraft tag [A21N] beats family tag [A321] on a NEO; [A321]
+  // still matches CEO (docs/VP_SPEC.md § 3.3).
   for (unsigned seed = 1; seed < 20; ++seed)
     CHECK(pick(ual, AnnType::ArmDoors,
                ctxFor(Family::A321, true, TimeOfDay::Morning),
@@ -250,7 +257,7 @@ TEST_CASE("selection: legacy context, custom tags, overwater, phases") {
   c.phase = Phase::Descent;
   CHECK(pick(p, AnnType::CrewTakeSeats, c) == "CrewSeatsLanding.ogg");
   c.phase = Phase::Approach;
-  // both score 1 either is fine per fenix
+  // Both legacy context (+1) and [Approach] (+1) tie in score, so either fits.
   const std::string landing = pick(p, AnnType::CrewTakeSeats, c);
   CHECK((landing == "CrewSeatsLanding.ogg" ||
          landing == "CrewTakeSeats[Approach].ogg"));
@@ -259,7 +266,7 @@ TEST_CASE("selection: legacy context, custom tags, overwater, phases") {
   c.overwater = true;
   CHECK(pick(p, AnnType::SafetyBriefing, c) == "SafetyBriefing[Overwater].ogg");
   c.overwater = false;
-  c.customTags = {"WiFi"};  // no usb so wifi usb is out
+  c.customTags = {"WiFi"};  // Every custom tag on a file must match; lacks USB.
   CHECK(pick(p, AnnType::SafetyBriefing, c) == "SafetyBriefing.ogg");
   c.customTags = {"wifi", "USB"};
   CHECK(pick(p, AnnType::SafetyBriefing, c) == "SafetyBriefing[WiFi][USB].ogg");
@@ -275,12 +282,13 @@ TEST_CASE("selection: variants and the variant 0 fallback") {
   CHECK(pick(ual, AnnType::BoardingComplete, c) == "BoardingComplete[1].ogg");
   CHECK(pick(ual, AnnType::AfterTakeoff, c) == "AfterTakeoff[1].ogg");
   CHECK(pick(ual, AnnType::ArmDoors, c) ==
-        "ArmDoors.ogg");  // no variant 1 file falls back to 0
+        "ArmDoors.ogg");  // No [1] file; falls back to untagged variant 0.
   c.variant = 0;
   CHECK(pick(ual, AnnType::BoardingComplete, c) == "BoardingComplete.ogg");
   CHECK(pick(ual, AnnType::AfterTakeoff, c) ==
-        "AfterTakeoff[1].ogg");  // only variant 1 exists d-27
-  // boardingcomplete has 0 and 1 so 0 is a real choice
+        "AfterTakeoff[1].ogg");  // No variant 0 file exists; falls back to
+                                 // another variant (docs/VP_SPEC.md (D-27)).
+  // BoardingComplete has both untagged (0) and [1], so variant 0 is selectable.
   CHECK(ual.variantChoices() == std::vector<int>{0, 1});
   Rng rng(7);
   bool saw[2] = {false, false};
@@ -293,7 +301,8 @@ TEST_CASE("selection: variants and the variant 0 fallback") {
 }
 
 TEST_CASE("selection: a BAW-style pack plays every call in every variant") {
-  // the real baw pack: some calls only as [1]-[3] or [1]-[2], no untagged
+  // Models the BAW pack layout: some types exist only as [1]-[3] or [1]-[2]
+  // with no untagged fallback.
   const Pack baw = makePack("BAW", {"AfterLanding[Afternoon].ogg",
                                     "AfterLanding[Evening].ogg",
                                     "AfterLanding[Morning].ogg",
@@ -333,7 +342,8 @@ TEST_CASE("selection: a BAW-style pack plays every call in every variant") {
                                     "SafetyBriefing.ogg"});
   for (const SoundFile& f : baw.files) CHECK(f.type);
 
-  // 3.4 d-27 never 0 and every real variant comes up
+  // Multi-variant calls only have numbered variants, so 0 is excluded
+  // (docs/VP_SPEC.md § 3.4, D-27).
   CHECK(baw.variantChoices() == std::vector<int>{1, 2, 3});
   Rng rng(11);
   bool saw[4] = {false, false, false, false};
@@ -351,10 +361,11 @@ TEST_CASE("selection: a BAW-style pack plays every call in every variant") {
       AnnType::DescentStarted,    AnnType::DeboardingStarted,
       AnnType::SeatbeltSignOn,    AnnType::BoardingWelcome,
       AnnType::AfterLanding};
-  // night has no baw files d-28 covers it
+  // Night has no tagged files here; nearest-time fallback still finds a match
+  // (docs/VP_SPEC.md (D-28)).
   const TimeOfDay day[] = {TimeOfDay::Morning, TimeOfDay::Afternoon,
                            TimeOfDay::Evening, TimeOfDay::Night};
-  // 0 stays covered in case a stale variant survives
+  // Include variant 0 to verify a stale saved variant still resolves to a file.
   for (int v = 0; v <= 3; ++v)
     for (Family fam : {Family::A319, Family::A320, Family::A321})
       for (bool neo : {false, true})
@@ -375,20 +386,22 @@ TEST_CASE("selection: a BAW-style pack plays every call in every variant") {
           }
 
   SelectContext c = ctxFor(Family::A320, false, TimeOfDay::Morning);
-  c.variant = 2;  // the session variant is used where it exists
+  c.variant = 2;
   CHECK(pick(baw, AnnType::ArmDoors, c) == "ArmDoors[2].ogg");
   CHECK(pick(baw, AnnType::AfterTakeoff, c) == "AfterTakeoff[Morning][2].ogg");
   CHECK(pick(baw, AnnType::PreSafetyBriefing, c) ==
         "PreSafetyBriefing[2][A320].ogg");
   CHECK(pick(baw, AnnType::SafetyBriefing, c) == "SafetyBriefing.ogg");
-  c.variant = 3;  // no [3] and no untagged file: [1] or [2]
+  c.variant = 3;  // AfterTakeoff lacks [3] and untagged, so fallback picks [1]
+                  // or [2].
   Rng r(5);
   const Selection s = selectSound(baw, AnnType::AfterTakeoff, c, r);
   REQUIRE(s.file);
   CHECK(s.variantFallback);
   CHECK((s.variant == 1 || s.variant == 2));
   CHECK(pick(baw, AnnType::ArmDoors, c) == "ArmDoors[3].ogg");
-  // d-28 night: nearest time of day, the session variant kept
+  // Night fallback picks nearest time of day while keeping session variant
+  // (docs/VP_SPEC.md (D-28)).
   c.variant = 2;
   c.time = TimeOfDay::Night;
   c.localHour = 1.0;
@@ -404,9 +417,9 @@ TEST_CASE("selection: a BAW-style pack plays every call in every variant") {
     const Selection n = selectSound(baw, AnnType::AfterLanding, c, r2);
     CHECK(n.timeFallback);
     CHECK(n.time == TimeOfDay::Morning);
-    CHECK(n.variant == 0);  // untagged the normal fenix fallback
+    CHECK(n.variant == 0);  // AfterLanding is untagged, so it uses variant 0.
   }
-  // a refuelling file fits at night so it plays, no fallback
+  // Untagged-time [Refueling] matches Night directly without time fallback.
   c.refueling = true;
   CHECK(pick(baw, AnnType::BoardingWelcome, c) ==
         "BoardingWelcome[Refueling].ogg");
@@ -420,35 +433,37 @@ TEST_CASE("time of day: nearest when no file fits (D-28)") {
         std::vector<T>{T::Morning, T::Evening, T::Afternoon});
   CHECK(nearestTimesOfDay(T::Night, 0.0) ==
         std::vector<T>{T::Evening, T::Morning, T::Afternoon});
-  // 09:00 is 3 h from both: the coming afternoon first
+  // 09:00 is equidistant (3 h) from Night and Afternoon; upcoming period wins.
   CHECK(nearestTimesOfDay(T::Morning, 9.0) ==
         std::vector<T>{T::Afternoon, T::Night, T::Evening});
   CHECK(nearestTimesOfDay(T::Evening, 18.5) ==
         std::vector<T>{T::Afternoon, T::Night, T::Morning});
-  // no clock the middle of the period
+  // Negative localHour means unknown clock; uses the midpoint of the period.
   CHECK(nearestTimesOfDay(T::Night, -1) ==
         std::vector<T>{T::Morning, T::Evening, T::Afternoon});
   CHECK(nearestTimesOfDay(T::Afternoon, 37.0) ==
-        std::vector<T>{T::Morning, T::Evening, T::Night});  // 13:00
+        std::vector<T>{T::Morning, T::Evening,
+                       T::Night});  // Wraps modulo 24 h (37.0 -> 13:00).
 
   SelectContext c = ctxFor(Family::A320, false, T::Morning);
   c.localHour = 9.0;
-  // eju style afternoon only
+  // Pack with only an Afternoon-tagged file (e.g., EJU).
   const Pack eju = makePack("EJU", {"AfterLanding[Afternoon].ogg"});
   CHECK(pick(eju, AnnType::AfterLanding, c) == "AfterLanding[Afternoon].ogg");
-  // an untagged file that fits beats another time of day
+  // An untagged file beats a time-fallback match.
   const Pack mix =
       makePack("MIX", {"BoardingWelcome.ogg", "BoardingWelcome[Evening].ogg"});
   c.time = T::Night;
   c.localHour = 2.0;
   CHECK(pick(mix, AnnType::BoardingWelcome, c) == "BoardingWelcome.ogg");
-  // only time is relaxed: aircraft still has to match
+  // Only time-of-day is relaxed on fallback; aircraft tags still filter.
   const Pack a319 = makePack("ACF", {"SafetyBriefing[Morning][A319].ogg"});
   CHECK(pick(a319, AnnType::SafetyBriefing, c) == "(none)");
-  // untimed files that fail other tags never get a time fallback
+  // Files without time tags that fail other filters never trigger time
+  // fallback.
   const Pack refuel = makePack("REF", {"BoardingWelcome[Refueling].ogg"});
   CHECK(pick(refuel, AnnType::BoardingWelcome, c) == "(none)");
-  // the explainer candidates come from the pass that played
+  // Selection candidates reflect the fallback pass that matched.
   Rng r(1);
   const Selection s = selectSound(eju, AnnType::AfterLanding,
                                   ctxFor(Family::A320, false, T::Night), r);
@@ -463,31 +478,30 @@ TEST_CASE("variants: choices, gaps, custom types, explicit [0]") {
   CHECK(
       makePack("NOV", {"ArmDoors.ogg", "AfterLanding.ogg"}).variantChoices() ==
       std::vector<int>{0});
-  // gap at 2 is never picked untagged armdoors competes with [1]
+  // Gap at variant 2 is omitted; untagged ArmDoors competes with [1], keeping 0
+  // selectable.
   const Pack gap = makePack(
       "GAP", {"ArmDoors.ogg", "ArmDoors[1].ogg", "AfterLanding[3].ogg"});
   CHECK(gap.variantChoices() == std::vector<int>{0, 1, 3});
   Rng rng(2);
   for (int k = 0; k < 100; ++k) CHECK(pickVariant(gap, rng) != 2);
-  // untagged files shared by all variants dont make 0 a choice
+  // Untagged files on types without numbered variants do not add 0 as a choice.
   CHECK(makePack("SHR",
                  {"ArmDoors[1].ogg", "ArmDoors[2].ogg", "AfterLanding.ogg"})
             .variantChoices() == std::vector<int>{1, 2});
-  // one variant only like uales
+  // Single non-zero variant only (as in packs like UALES).
   const Pack one = makePack("ONE", {"AfterTakeoff[2].ogg", "ArmDoors[2].ogg"});
   CHECK(one.variantChoices() == std::vector<int>{2});
   for (int k = 0; k < 20; ++k) CHECK(pickVariant(one, rng) == 2);
-  // custom types are never played so their variants dont count
-  CHECK(
-      makePack("CUS", {"ArmDoors.ogg", "Turbulence[5].ogg"}).variantChoices() ==
-      std::vector<int>{0});
-  // explicit [0] is variant 0
+  // Unplayable custom types do not contribute variant numbers.
+  CHECK(makePack("CUS", {"ArmDoors.ogg", "LandingGreat[5].ogg"})
+            .variantChoices() == std::vector<int>{0});
   const Pack zero = makePack("ZER", {"ArmDoors[0].ogg", "ArmDoors[1].ogg"});
   CHECK(zero.variantChoices() == std::vector<int>{0, 1});
   SelectContext c = ctxFor(Family::A320, false, TimeOfDay::Morning);
   c.variant = 0;
   CHECK(pick(zero, AnnType::ArmDoors, c) == "ArmDoors[0].ogg");
-  c.variant = 7;  // stale variant falls back to 0 first fenix
+  c.variant = 7;  // Stale variant falls back to 0 before trying other variants.
   CHECK(pick(zero, AnnType::ArmDoors, c) == "ArmDoors[0].ogg");
 }
 
@@ -503,7 +517,7 @@ TEST_CASE("selection: ties avoid the file played last") {
     REQUIRE(s.file);
     CHECK(s.file->path != last);
     CHECK(s.file->relPath !=
-          "BoardingWelcome[1].ogg");  // 1 isnt the session variant
+          "BoardingWelcome[1].ogg");  // Session variant defaults to 0.
     last = s.file->path;
     CHECK(s.candidates.size() == 3);
   }
@@ -531,7 +545,7 @@ TEST_CASE("airline table: registrations, names, IATA") {
       "BAW");
   CHECK(t.icaoForLiveryName("Air India VT-EXS (8K)").front() == "AIC");
   CHECK(t.icaoForLiveryName("Airbus House F-WTTE (Airbus Colors)").empty());
-  CHECK(t.nameFor("DLH") == "Lufthansa");  // flight card names
+  CHECK(t.nameFor("DLH") == "Lufthansa");
   CHECK(t.nameFor("baw") == "British Airways");
   CHECK(t.nameFor("ZZZ").empty());
 
@@ -563,17 +577,19 @@ TEST_CASE("pack resolution order (VP_SPEC § 1.4)") {
   CHECK(res("Delta Air Lines N427DX 8K") == "DAL");
   CHECK(res("JetBlue Balloons N957JB Knock Knock Blue's There") == "JBU");
   CHECK(res("(IAE) American 'US Airways Heritage' (N578UW)") ==
-        "AAL");                                     // awe not installed next
-  CHECK(res("Cathay Pacific B-LCA") == "Default");  // lca is the reg not a code
+        "AAL");  // US Airways (AWE) is not installed; falls through to AAL.
+  CHECK(
+      res("Cathay Pacific B-LCA") ==
+      "Default");  // "LCA" is part of registration B-LCA, not an airline code.
   CHECK(res("DLH - Lufthansa D-AIUA") == "DLH");
   CHECK(res("") == "Default");
 
-  // flight number beats the livery name iata thru the table
+  // Flight number beats livery name; 2-letter IATA codes map via airline table.
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "DLH400") == "DLH");
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "LH400") == "DLH");
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "XYZ123") == "BAW");
 
-  // ofp callsign beats mcdu livery name but not the mappings
+  // SimBrief OFP callsign beats MCDU flight number and livery, not mappings.
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "BAW12", {},
             "DLH400") == "DLH");
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "", {}, "EZY12") ==
@@ -581,7 +597,7 @@ TEST_CASE("pack resolution order (VP_SPEC § 1.4)") {
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "DLH400", {}, "XYZ1") ==
         "DLH");
   CHECK(res("British Airways (G-EUXG) crest livery 8K", "", {}, "") ==
-        "BAW");  // failed check empty
+        "BAW");  // Empty OFP callsign (failed origin check) falls through.
   {
     LiveryConfig m;
     m.airline = "JBU";
@@ -593,7 +609,7 @@ TEST_CASE("pack resolution order (VP_SPEC § 1.4)") {
     CHECK(r.reason == "SimBrief OFP DLH400");
   }
 
-  // mapping beats everything mapping only packs only reachable this way
+  // Explicit mapping beats all sources and is required for mappingOnly packs.
   LiveryConfig cfg;
   cfg.airline = "UALES";
   cfg.source = "airlinepack.cfg";
@@ -625,9 +641,9 @@ TEST_CASE("pack resolution order (VP_SPEC § 1.4)") {
   const LiveryConfig m = mergeLiveryConfig(s, c1);
   CHECK(m.airline == "BAW");
   CHECK(m.source == "airlinepack.cfg");
-  CHECK(!m.paEffects);  // not set: the "PA system" setting decides
+  CHECK(!m.paEffects);  // Unset defers to the global PA system setting.
 
-  // pa_effects = off keeps a livery's PA clean (packs that sound old already)
+  // pa_effects = off disables PA aging for packs recorded with vintage audio.
   const LiveryConfig quiet =
       liveryConfigFromSidecar(Ini::parse("pa_effects = off\n"));
   REQUIRE(quiet.paEffects);
@@ -664,7 +680,6 @@ TEST_CASE("sample packs from the local test data") {
   CHECK(std::any_of(w.begin(), w.end(), [](const std::string& s) {
     return s.find(".mp4") != std::string::npos;
   }));
-  // every Fenix sample file has a known type
   for (const std::string& name : fenix)
     for (const SoundFile& f : lib.find(name)->files)
       CHECK_MESSAGE(f.type.has_value(), name, "/", f.relPath);
@@ -688,8 +703,9 @@ TEST_CASE("sample packs from the local test data") {
   CHECK(pick(*lib.find("UAL"), AnnType::BoardingComplete, c) ==
         "BoardingComplete[1].ogg");
   c.context = CallContext::Landing;
-  CHECK(pick(*lib.find("UAL"), AnnType::CrewTakeSeats, c) ==
-        "CrewSeatsLanding.ogg");  // 1 is the skipped mp4
+  CHECK(
+      pick(*lib.find("UAL"), AnnType::CrewTakeSeats, c) ==
+      "CrewSeatsLanding.ogg");  // Variant [1] in UAL sample is a skipped .mp4.
 }
 
 TEST_CASE("packs: the announcement types a pack has no file for (Run1(XN))") {
@@ -701,10 +717,14 @@ TEST_CASE("packs: the announcement types a pack has no file for (Run1(XN))") {
     f.type = t;
     pk.files.push_back(f);
   }
-  SoundFile custom;  // a custom sound covers nothing
+  SoundFile custom;  // Custom sounds (type = nullopt) cover no standard type.
   pk.files.push_back(custom);
   const std::vector<AnnType> missing = pk.missingTypes();
-  CHECK(missing.size() == static_cast<size_t>(kAnnTypeCount - 3));
+  // Excludes the 3 populated types and 2 optional UA types (Turbulence,
+  // DepartureDelayed; docs/VP_SPEC.md § 2).
+  CHECK(missing.size() == static_cast<size_t>(kAnnTypeCount - 3 - 2));
+  CHECK(std::find(missing.begin(), missing.end(), AnnType::Turbulence) ==
+        missing.end());
   CHECK(std::find(missing.begin(), missing.end(), AnnType::CabinSecured) !=
         missing.end());
   CHECK(std::find(missing.begin(), missing.end(), AnnType::DescentStarted) ==

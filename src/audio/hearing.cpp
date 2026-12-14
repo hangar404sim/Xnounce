@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/audio/hearing.h`; the interface is documented there.
 #include "audio/hearing.h"
 
 #include <algorithm>
@@ -9,16 +7,18 @@ namespace xn {
 
 namespace {
 
+// Floor on aircraft interphone volume so answered calls stay audible
+// (docs/VP_SPEC.md § 4.3).
 constexpr float kMinInterphone = 0.15f;
-/// The ceiling speakers sit this far above a seated head and this far either
-/// side of the centre line (VP_SPEC § 4.5).
+// Assumed ceiling speaker offset above seated head height and left/right of the
+// cabin centre line (docs/VP_SPEC.md § 4.5).
 constexpr double kSpeakerAboveM = 0.9;
 constexpr double kSpeakerSideM = 0.9;
 constexpr float kMinSpeakerLevel = 0.5f;
 constexpr float kMaxSpeakerLevel = 1.2f;
 
-/// The summed sound of every speaker at one place: the square root of the
-/// summed intensities, which fall with the distance squared.
+// Incoherent sum of all ceiling speakers: sqrt(sum(1/d^2)) from inverse-square
+// intensity falloff.
 double speakerAmplitude(double aft, double right, const CabinGeometry& g,
                         double pitch) {
   const int rows = std::max(
@@ -57,7 +57,8 @@ float cabinSpeakerLevel(float aftM, float rightM, const CabinGeometry& cabin,
   if (!(cabin.cabinLengthM > 0) || !(pitchM > 0) || !std::isfinite(aftM) ||
       !std::isfinite(rightM))
     return 1.0f;
-  // The cabin's average, over the seats, once per cabin.
+  // Cache the mean speaker amplitude over a 101x13 seat grid (+/-1.5 m across
+  // the cabin) per cabin geometry and pitch. Not thread-safe; main thread only.
   static CabinGeometry cachedCabin;
   static float cachedPitch = -1;
   static double average = 1;
@@ -100,8 +101,8 @@ Hearing cabinHearing(const Settings& set, const SimState& s) {
   h.clear = c01(set.doorLeak) * open;
   if (s.paListen) h.clear = std::max(h.clear, c01(s.paListenVol));
   if (set.muffle) {
-    // The closed door lets a dull, quiet copy through, which fades out as
-    // the door opens (§ 4.5, D-14).
+    // Closed door lets a muffled copy through, fading out as the door opens
+    // (docs/VP_SPEC.md § 4.5, D-14).
     h.muffled = floor * (1.0f - open);
   } else {
     h.clear = std::max(h.clear, floor);

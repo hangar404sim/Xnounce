@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/core/cabin_crew/action_tracker.h`; the interface is
-/// documented there.
 #include "core/cabin_crew/action_tracker.h"
 
 namespace xn {

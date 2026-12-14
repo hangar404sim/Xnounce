@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_identity.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_identity.h"
 
 #include "core/strings.h"

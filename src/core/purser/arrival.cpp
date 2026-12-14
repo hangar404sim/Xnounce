@@ -1,6 +1,6 @@
 /// @file
-/// From touchdown to the end of the flight: AfterLanding, DisarmDoors,
-/// deboarding and the turnaround (VP_SPEC § 4.1, § 4.4; D-26).
+/// Touchdown through flight end: AfterLanding, DisarmDoors, deboarding, and
+/// turnaround reset (docs/VP_SPEC.md § 4.1, § 4.4; D-26).
 #include <algorithm>
 
 #include "core/log.h"
@@ -13,11 +13,10 @@ using namespace purser_detail;
 
 void Purser::arrival(const SimState& s, const Settings& set) {
   if (!f_.flown) return;
-  // Touchdown (VP_SPEC § 4.1): on the ground after the flight, or the
-  // aircraft's touchdown cue below 50 ft.
+  // Touchdown detection (docs/VP_SPEC.md § 4.1).
   const bool down = s.onGround || (s.cues.touchdown == 1 && s.aglFt < 50);
   if (!down && s.aglFt > 50 && f_.touchdownAt >= 0 && !f_.afterLanding)
-    f_.touchdownAt = -1;  // a touch-and-go: airborne again
+    f_.touchdownAt = -1;  // Reset on touch-and-go before AfterLanding fires.
   if (down && f_.touchdownAt < 0 && !f_.afterLanding) {
     f_.touchdownAt = s.t;
     note(s.t,
@@ -52,8 +51,8 @@ void Purser::arrival(const SimState& s, const Settings& set) {
       enqueue(AnnType::DisarmDoors);
     }
   }
-  // § 4.1c: the aircraft's turnaround service starts the deboarding when it
-  // runs; its doors take a while, so the fallback waits for it.
+  // Defer the deboardFallback timer while the turnaround service runs, since
+  // its doors open on its own schedule (docs/VP_SPEC.md § 4.1c).
   if (f_.disarm && !f_.deboarding &&
       (s.doorFwd > 0.5f || s.doorMax > 0.5f || s.svc.deboardingStarted ||
        (!s.svc.running && s.t - f_.disarmAt >= set.deboardFallback))) {
@@ -66,8 +65,8 @@ void Purser::arrival(const SimState& s, const Settings& set) {
     enqueue(AnnType::DeboardingStarted);
   }
   if (f_.deboarding && !f_.deboardComplete) {
-    // Followed: when the service is done, or by the model if it stopped
-    // without finishing.
+    // Fall back to the timed estimate if the turnaround service stops without
+    // reporting completion.
     const bool followed =
         f_.deboardFollowed && (s.svc.running || s.svc.deboardingComplete);
     if (followed ? s.svc.deboardingComplete : s.t >= f_.deboardDone) {
@@ -77,7 +76,8 @@ void Purser::arrival(const SimState& s, const Settings& set) {
   }
   if (f_.deboardComplete && !f_.flightComplete && queue_.empty() && !current_) {
     if (!set.turnaround) {
-      // D-26: with the turnaround off the flight ends here.
+      // With turnaround off, stay complete until a new OFP arrives
+      // (docs/VP_SPEC.md (D-26)).
       f_.flightComplete = true;
       boardingNote_.clear();
       note(s.t,
@@ -85,14 +85,13 @@ void Purser::arrival(const SimState& s, const Settings& set) {
            "next flight (Turnaround is off)");
       return;
     }
-    // The turnaround: a new flight whose boarding starts after the gap, or
-    // when a door closes and opens again.
-    logInfo(
-        "purser: turnaround, next boarding in %.0f s or when a door closes and "
-        "opens again",
-        static_cast<double>(set.turnaroundGap));
+    // Turnaround: reset for the next leg, waiting on a boarding trigger
+    // (docs/VP_SPEC.md § 4.1a, § 4.4).
     freshFlight(s);
-    f_.turnaroundAt = s.t + set.turnaroundGap;
+    note(s.t,
+         "turnaround: the next boarding starts on the turnaround service, a "
+         "payload change or " +
+             terms().noSmokingSwitch + " flicked twice");
   }
 }
 

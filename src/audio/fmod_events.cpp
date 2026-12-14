@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/audio/fmod_events.h`; the interface is documented there.
 #include "audio/fmod_events.h"
 
 #include <algorithm>
@@ -9,14 +7,14 @@ namespace xn {
 
 namespace {
 
-/// How often events the banks don't have are looked up again (s).
+// Retry interval (seconds) for events not yet present in loaded banks.
 constexpr double kLookupEvery = 5;
-/// The most instances of one event looked at per frame.
+// Stack buffer cap for instances queried per event per frame.
 constexpr int kMaxInstances = 16;
-/// Consecutive FMOD errors (other than a void handle) before giving up for
-/// the session.
+// Consecutive non-handle FMOD errors before disabling for the session.
 constexpr int kMaxErrors = 20;
-/// FMOD_STUDIO_PLAYBACK_STATE: playing, sustaining, starting.
+// FMOD_STUDIO_PLAYBACK_STATE values indicating audible playback:
+// 0 = PLAYING, 1 = SUSTAINING, 3 = STARTING (2 = STOPPED, 4 = STOPPING).
 bool sounding(int state) { return state == 0 || state == 1 || state == 3; }
 
 }  // namespace
@@ -55,7 +53,7 @@ bool FmodEvents::check(int result, Event& e, const char* what) {
     return true;
   }
   if (result == kInvalidHandle) {
-    // The bank was unloaded or rebuilt: look the event up again later.
+    // Bank was unloaded or rebuilt; clear stale handles and retry later.
     e.description = nullptr;
     e.silenced.clear();
     return false;
@@ -91,6 +89,7 @@ void FmodEvents::lookUp(double t) {
 }
 
 void FmodEvents::unmute(Event& e) {
+  // Best-effort: silenced instances may have already stopped and gone invalid.
   for (void* i : e.silenced) api_.setVolume(i, 1.0f);
   e.silenced.clear();
 }
@@ -117,7 +116,7 @@ void FmodEvents::tick(double t, bool mute) {
           kept.push_back(inst);
         continue;
       }
-      int state = 2;
+      int state = 2;  // FMOD_STUDIO_PLAYBACK_STOPPED
       if (check(api_.getPlaybackState(inst, &state), e, "getPlaybackState") &&
           sounding(state))
         speaking_ = true;

@@ -1,9 +1,10 @@
 /// @file
-/// Reading traces of any version.
+/// Reading flight traces of any format version.
 ///
-/// `readTrace` (core/recorder.h) parses the file. Traces recorded before
-/// 0.3.5 hold aircraft-specific columns instead of today's neutral fields;
-/// this is where the aircraft module that wrote them fills those fields in.
+/// `readTrace` (`src/core/recorder.h`) parses the CSV. Traces recorded before
+/// 0.3.5 hold aircraft-specific columns instead of today's aircraft-neutral
+/// fields, and pre-1.0.0-rc.5 737 traces lack the payload column; this layer
+/// lets each aircraft module backfill those fields.
 #pragma once
 
 #include <string>

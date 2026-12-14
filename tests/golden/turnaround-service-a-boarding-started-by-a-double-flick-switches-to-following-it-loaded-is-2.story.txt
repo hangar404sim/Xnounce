@@ -1,0 +1,32 @@
+# turnaround service: a boarding started by a double flick switches to following it; loaded is BoardingComplete at once (Run3(XN))
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    29.50  note   boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
+    29.50  out    music on
+    29.50  state  Boarding | PreFlight | boarding 29.50..1000000000000.00 | attempt 1 | now -
+    29.50  next   BoardingWelcome in 0:39 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+    69.50  out    play BoardingWelcome
+    69.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    69.50  state  Boarding | PreFlight | boarding 29.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+    69.50  next   BoardingWelcome in 5:07 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+    77.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+    77.50  state  Boarding | PreFlight | boarding 29.50..1000000000000.00 | attempt 1 | now -
+    77.50  next   BoardingWelcome in 4:59 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+    96.50  note   boarding complete (three cabin calls)
+    96.50  out    music off
+    96.50  out    play BoardingComplete
+    96.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+    96.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+    96.50  next   ArmDoors on beacon, pushback or engine start
+   104.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+   104.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+   104.50  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: the aircraft's turnaround service leads the boarding
+INFO  purser: NO SMOKING flick: the aircraft's turnaround service leads the boarding
+INFO  purser: boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: cabin call: the aircraft's turnaround service boards the passengers; three calls within 5 s complete boarding
+INFO  purser: cabin call: the aircraft's turnaround service boards the passengers; three calls within 5 s complete boarding
+INFO  purser: boarding complete (three cabin calls)
+INFO  purser: BoardingComplete playing: BoardingComplete

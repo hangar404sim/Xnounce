@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/ini.h`; the interface is documented there.
 #include "core/ini.h"
 
 #include "core/strings.h"
@@ -30,7 +28,8 @@ Ini Ini::parse(std::string_view text) {
     if (eq == std::string_view::npos) continue;
     std::string key(trim(line.substr(0, eq)));
     std::string_view value = trim(line.substr(eq + 1));
-    // Drop an inline comment: " #" or " ;" and what follows.
+    // Strip inline comments only after whitespace so '#' or ';' inside a value
+    // (such as a path) stays intact.
     for (size_t k = 1; k < value.size(); ++k) {
       if ((value[k] == '#' || value[k] == ';') &&
           (value[k - 1] == ' ' || value[k - 1] == '\t')) {
@@ -88,6 +87,18 @@ void Ini::set(std::string_view sect, std::string_view key, std::string value) {
       return;
     }
   s.emplace_back(std::string(key), std::move(value));
+}
+
+bool Ini::erase(std::string_view sect, std::string_view key) {
+  for (auto& [n, s] : sections_) {
+    if (!iequals(n, sect)) continue;
+    for (auto it = s.begin(); it != s.end(); ++it)
+      if (iequals(it->first, key)) {
+        s.erase(it);
+        return true;
+      }
+  }
+  return false;
 }
 
 bool parseBool(std::string_view v, bool fallback) {

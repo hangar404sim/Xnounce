@@ -1,5 +1,6 @@
 /// @file
-/// Choosing the file that plays, by the Fenix tag rules (VP_SPEC § 3.2–3.4).
+/// Choosing the file that plays, by the Fenix tag rules
+/// (docs/VP_SPEC.md § 3.2–3.4).
 #pragma once
 
 #include <random>
@@ -17,11 +18,12 @@ struct SelectContext {
   AircraftType aircraft;
   bool refueling = false;
   TimeOfDay time = TimeOfDay::Morning;
-  double localHour = -1;  ///< 0–24, for nearness (D-28); below 0: the middle
-                          ///< of `time`.
+  double localHour = -1;  ///< 0–24, for nearness (docs/VP_SPEC.md, D-28);
+                          ///< below 0 uses the midpoint of `time`.
   Phase phase = Phase::PreFlight;
   bool overwater = false;
-  std::vector<std::string> customTags;  ///< The livery's and the antenna's.
+  std::vector<std::string> customTags;  ///< Active custom tags (livery config
+                                        ///< and SatCom antenna).
   int variant = 0;
   CallContext context = CallContext::Any;
 };
@@ -41,13 +43,13 @@ struct Selection {
   bool variantFallback = false;  ///< The session variant had nothing that
                                  ///< fits.
   TimeOfDay time = TimeOfDay::Morning;  ///< The time of day the choice used.
-  bool timeFallback = false;  ///< Nothing for the time of day; the nearest
-                              ///< was used (D-28).
+  bool timeFallback = false;  ///< Nothing fit the current time of day; the
+                              ///< nearest was used (docs/VP_SPEC.md, D-28).
   std::vector<Candidate> candidates;  ///< Every file of the type, for the
                                       ///< explainer.
 };
 
-/// The other times of day, nearest first (D-28).
+/// The other times of day, nearest first (docs/VP_SPEC.md, D-28).
 std::vector<TimeOfDay> nearestTimesOfDay(TimeOfDay now, double localHour);
 
 /// Chooses the file for an announcement. On a tie the file played last
@@ -56,7 +58,7 @@ Selection selectSound(const Pack& pack, AnnType type, const SelectContext& ctx,
                       Rng& rng, const std::string& lastPath = {});
 
 /// Picks the session variant at random from the variants the pack has
-/// (VP_SPEC § 3.4, D-27).
+/// (docs/VP_SPEC.md § 3.4, D-27).
 int pickVariant(const Pack& pack, Rng& rng);
 
 }  // namespace xn

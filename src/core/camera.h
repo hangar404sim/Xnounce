@@ -1,7 +1,7 @@
 /// @file
-/// Where the camera is in the aircraft (VP_SPEC § 4.2, § 4.5): X-Plane's
-/// camera position, taken from world (local OpenGL) coordinates into the
-/// aircraft's own axes. Pure arithmetic, so it can be tested.
+/// Where the camera is in the aircraft (docs/VP_SPEC.md § 4.2, § 4.5):
+/// X-Plane's camera position, taken from world (local OpenGL) coordinates into
+/// the aircraft's own axes. Pure arithmetic, so it can be tested.
 #pragma once
 
 namespace xn {

@@ -1,17 +1,10 @@
 # 737: a power transfer at the gate doesn't stop the boarding music
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    30.50  note   boarding started (doors open), complete in 18:06
-    30.50  out    music on
-    30.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now -
-    30.50  next   BoardingWelcome in 0:39 | BoardingComplete in 18:06 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    70.50  out    play BoardingWelcome
-    70.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-    70.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now BoardingWelcome
-    70.50  next   BoardingWelcome in 5:07 | BoardingComplete in 17:26 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    78.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-    78.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now -
-    78.50  next   BoardingWelcome in 4:59 | BoardingComplete in 17:18 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+     0.25  next   Boarding starts on a payload change on the EFB, or NO SMOKING (CHIME) flicked twice
+    78.50  note   boarding started (NO SMOKING (CHIME) flicked twice), loaded in 18:06
+    78.50  out    music on
+    78.50  state  Boarding | PreFlight | boarding 78.50..1164.54 | attempt 1 | now -
+    78.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 18:06 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
 --- log ---
-INFO  purser: boarding started (doors open), complete in 18:06
-INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: NO SMOKING (CHIME) flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING (CHIME) flicked twice), loaded in 18:06

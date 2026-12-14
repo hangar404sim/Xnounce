@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/sim/fmod_studio.h`; the interface is documented there.
 #include "sim/fmod_studio.h"
 
 #include <XPLMUtilities.h>
@@ -14,23 +12,25 @@ namespace xn {
 
 namespace {
 
-/// A function of the FMOD Studio library X-Plane loaded, or null.
+// Looks up an FMOD Studio symbol strictly in the library X-Plane already
+// loaded, never loading a new copy into the process.
 void* fmodSymbol(const char* name) {
 #if defined(_WIN32)
+  // GetModuleHandleA queries already-loaded DLLs without changing refcounts.
   for (const char* lib : {"fmodstudio.dll", "fmodstudioL.dll"})
     if (HMODULE m = GetModuleHandleA(lib))
       if (FARPROC f = GetProcAddress(m, name))
         return reinterpret_cast<void*>(f);
   return nullptr;
 #else
-  // Already loaded by X-Plane: the global search finds it, else the library
-  // by name, without loading anything new.
+  // Try the global symbol table first, then inspect already-loaded FMOD libs
+  // with RTLD_NOLOAD so we never pull in a second copy.
   if (void* f = dlsym(RTLD_DEFAULT, name)) return f;
   for (const char* lib : {"libfmodstudio.so.13", "libfmodstudio.so",
                           "libfmodstudio.dylib", "libfmodstudioL.dylib"})
     if (void* h = dlopen(lib, RTLD_LAZY | RTLD_NOLOAD)) {
       void* f = dlsym(h, name);
-      dlclose(h);  // only drops the reference this call added
+      dlclose(h);  // Drops only the refcount this RTLD_NOLOAD call added.
       if (f) return f;
     }
   return nullptr;

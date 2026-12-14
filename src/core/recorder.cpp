@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/recorder.h`; the interface is documented there.
 #include "core/recorder.h"
 
 #include <cstdlib>
@@ -10,12 +8,12 @@ namespace xn {
 
 namespace {
 
-/// One column of a state row: its name, how a `SimState` value is written
-/// and how it is read back. The writer and the reader both walk the same
-/// table, so they can't drift apart.
+// One column of a state row: its name, how a SimState value is written, and
+// how it is read back. Writer and reader walk the same table so they cannot
+// drift apart.
 struct Column {
   const char* name;
-  /// The name older versions used for this column, or null.
+  // Previous column name from older traces, or nullptr.
   const char* oldName;
   std::function<std::string(const SimState&)> put;
   std::function<void(SimState&, const std::string&)> get;
@@ -82,7 +80,7 @@ Column text(const char* name, std::string SimState::* m) {
           [m](SimState& s, const std::string& v) { s.*m = v; }};
 }
 
-/// A flight phase as a number: -1 for "none", else the `Phase` value.
+// Encodes std::optional<Phase> as its enum integer, or -1 for std::nullopt.
 std::string phaseOut(const std::optional<Phase>& p) {
   return std::to_string(p ? static_cast<int>(*p) : -1);
 }
@@ -92,9 +90,9 @@ std::optional<Phase> phaseIn(const std::string& v) {
   return static_cast<Phase>(k);
 }
 
-/// The state columns, in file order. New columns go at the end. The "kind"
-/// column before them and the "aircraft" and "event" columns after them are
-/// written by `traceLine` and `Recorder::event`.
+// State columns in file order. Append new columns at the end to keep older
+// traces compatible. Leading "kind" and trailing "music", "aircraft", "event"
+// columns are added by header(), traceLine(), and Recorder::event().
 const std::vector<Column>& columns() {
   static const std::vector<Column> cols = {
       dbl("t", &SimState::t, "%.2f"),
@@ -169,7 +167,8 @@ const std::vector<Column>& columns() {
        [](SimState& s, const std::string& v) { s.cues.liftoffLabel = v; }},
       flt("aircraft_volume", &SimState::aircraftVolume, "%.2f"),
       integer("aircraft_pa", &SimState::aircraftPaPlaying),
-      // The camera in the aircraft (VP_SPEC § 4.2): empty when unknown.
+      // Camera position in aircraft axes (docs/VP_SPEC.md § 4.2): empty when
+      // unknown.
       {"cam_aft_m", nullptr,
        [](const SimState& s) {
          return s.cameraKnown ? num("%.2f", s.cameraAftM) : std::string();
@@ -187,9 +186,9 @@ const std::vector<Column>& columns() {
          if (!v.empty())
            s.cameraRightM = static_cast<float>(std::atof(v.c_str()));
        }},
-      // The aircraft's turnaround service (VP_SPEC § 4.1c): its state, and
-      // its flags as bits (1 running, 2 boarding started, 4 loaded, 8
-      // deboarding started, 16 deboarding complete).
+      // Aircraft turnaround service (docs/VP_SPEC.md § 4.1c): state integer
+      // and bitmask (1 running, 2 boarding started, 4 boarding complete,
+      // 8 deboarding started, 16 deboarding complete, 32 preparing).
       {"svc_state", nullptr,
        [](const SimState& s) { return std::to_string(s.svc.state); },
        [](SimState& s, const std::string& v) {
@@ -201,7 +200,7 @@ const std::vector<Column>& columns() {
          return std::to_string(
              (a.running ? 1 : 0) | (a.boardingStarted ? 2 : 0) |
              (a.boardingComplete ? 4 : 0) | (a.deboardingStarted ? 8 : 0) |
-             (a.deboardingComplete ? 16 : 0));
+             (a.deboardingComplete ? 16 : 0) | (a.preparing ? 32 : 0));
        },
        [](SimState& s, const std::string& v) {
          const int b = v.empty() ? 0 : std::atoi(v.c_str());
@@ -210,23 +209,28 @@ const std::vector<Column>& columns() {
          s.svc.boardingComplete = b & 4;
          s.svc.deboardingStarted = b & 8;
          s.svc.deboardingComplete = b & 16;
+         s.svc.preparing = b & 32;
        }},
+      // Payload and cargo (docs/VP_SPEC.md § 4.1a–b).
+      flt("payload", &SimState::payload, "%.0f"),
+      flt("cargo_kg", &SimState::cargoKg, "%.0f"),
   };
   return cols;
 }
 
-/// "kind,<state columns>,aircraft,event"
+// "kind,<state columns>,music,aircraft,event". The music column records
+// player state rather than SimState, so it sits outside columns().
 const std::string& header() {
   static const std::string h = [] {
     std::string s = "kind";
     for (const Column& c : columns()) s += std::string(",") + c.name;
-    return s + ",aircraft,event";
+    return s + ",music,aircraft,event";
   }();
   return h;
 }
 
-/// A state row shorter than this was cut off while it was written. It is the
-/// length of the oldest format (0.1.x), so every complete row passes.
+// Minimum valid column count for a complete state row (length of the oldest
+// 0.1.x format); shorter rows were truncated mid-write and are skipped.
 constexpr size_t kShortestStateRow = 44;
 
 std::vector<std::string> splitCsv(const std::string& line) {
@@ -261,11 +265,13 @@ std::vector<std::string> splitCsv(const std::string& line) {
 
 const char* traceHeader() { return header().c_str(); }
 
-std::string traceLine(const SimState& s, std::string_view aircraft) {
+std::string traceLine(const SimState& s, std::string_view aircraft,
+                      std::string_view music) {
   std::string line = "S";
   for (const Column& c : columns()) line += "," + c.put(s);
   // The event column of a state row stays empty.
-  return line + "," + quote(std::string(aircraft)) + ",";
+  return line + "," + quote(std::string(music)) + "," +
+         quote(std::string(aircraft)) + ",";
 }
 
 bool Recorder::open(const std::string& path) {
@@ -293,17 +299,17 @@ void Recorder::close() {
 void Recorder::state(const SimState& s, double interval) {
   if (!file_ || s.t - lastState_ < interval) return;
   lastState_ = s.t;
-  std::fprintf(file_, "%s\n", traceLine(s, aircraft_).c_str());
+  std::fprintf(file_, "%s\n", traceLine(s, aircraft_, music_).c_str());
   std::fflush(file_);
 }
 
 void Recorder::event(double t, const std::string& what) {
   if (!file_) return;
-  // An event row has its time, empty state columns and the text in the last
-  // column.
+  // An event row has its time, empty state, music and aircraft columns and
+  // the text in the last column.
   const size_t stateCols = columns().size();
   std::fprintf(file_, "E,%.2f%s%s\n", t,
-               std::string(stateCols + 1, ',').c_str(), quote(what).c_str());
+               std::string(stateCols + 2, ',').c_str(), quote(what).c_str());
   std::fflush(file_);
 }
 
@@ -360,8 +366,10 @@ std::vector<TraceRow> readTrace(const std::string& text) {
       if (v && !v->empty()) column.get(r.state, *v);
     }
     if (const std::string* v = field("aircraft")) r.aircraft = *v;
+    if (const std::string* v = field("music")) r.music = *v;
     field("event");
-    // Every trace so far came from an aircraft that reports its slides.
+    // Traces do not record slidesKnown; every recorded aircraft so far reports
+    // its slides.
     r.state.slidesKnown = true;
     // What is left are columns this version no longer writes.
     for (size_t k = 0; k < c.size() && k < names.size(); ++k)

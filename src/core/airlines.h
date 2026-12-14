@@ -1,6 +1,6 @@
 /// @file
 /// The airline table: IATA to ICAO codes for flight numbers, and airline names
-/// to ICAO codes for livery names (VP_SPEC § 1.4).
+/// to ICAO codes for livery names (docs/VP_SPEC.md § 1.4).
 #pragma once
 
 #include <string>
@@ -12,8 +12,9 @@ namespace xn {
 struct Airline {
   std::string icao;
   std::string iata;
-  std::vector<std::string> names;  ///< Names, normalized for matching.
-  std::string displayName;         ///< The name as the window shows it.
+  std::vector<std::string>
+      names;                ///< Normalized via normalizeWords() for matching.
+  std::string displayName;  ///< Unnormalized primary name for UI display.
   std::vector<std::string> regPrefixes;
 };
 
@@ -21,7 +22,8 @@ class AirlineTable {
  public:
   /// The table compiled in from `data/airlines.tsv`.
   static AirlineTable builtin();
-  /// Parses a table in the same format. Lines it can't read are skipped.
+  /// Parses a TSV table in the `data/airlines.tsv` format; malformed lines are
+  /// skipped.
   static AirlineTable parse(std::string_view tsv);
   void prepend(const AirlineTable& front);
 
@@ -39,8 +41,10 @@ class AirlineTable {
   std::vector<Airline> rows_;
 };
 
+/// Lowercases ASCII, keeps UTF-8 bytes intact, and collapses punctuation into
+/// single spaces.
 std::string normalizeWords(std::string_view s);
-/// The aircraft registrations in a text ("G-UZHH"), upper case.
+/// Aircraft registrations found in `s` (e.g. "G-UZHH", "N12345"), upper case.
 std::vector<std::string> findRegistrations(std::string_view s);
 
 }  // namespace xn

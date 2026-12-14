@@ -1,8 +1,7 @@
-// Whole 737 flights through the purser. Each tick sets the 737's raw values
-// and decodes them with the same code as the live module
-// (aircraft/zibo737/zibo737_signals.h), so these stories show how the purser
-// runs on a Zibo or LevelUp 737. Every flight's story is compared with its
-// golden story (tests/golden/737-*.story.txt, docs/DEVELOPING.md § 3).
+// End-to-end scripted 737 flights run through the purser. Each tick populates
+// raw 737 dataref values and decodes them with the live signal decoder
+// (src/aircraft/zibo737/zibo737_signals.h), comparing the output against
+// golden stories in tests/golden/737-*.story.txt (docs/DEVELOPING.md § 3).
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -33,11 +32,12 @@ struct Sim737 {
   zibo737::CrewReadings r;
   std::array<float, zibo737::kDoorCount> target{};
   float stairsTarget = 0;
-  std::vector<std::string> ran;  ///< Every command, for the checks.
+  std::vector<std::string> ran;  ///< Crew commands recorded for assertions.
 
   Sim737() {
     r.door.fill(0);
-    r.door[static_cast<size_t>(zibo737::Door::LMid)] = -1;  // a -800
+    r.door[static_cast<size_t>(zibo737::Door::LMid)] =
+        -1;  // -800: no mid exits
     r.door[static_cast<size_t>(zibo737::Door::RMid)] = -1;
     target = r.door;
     r.airstairsHidden = 1;
@@ -80,9 +80,9 @@ struct Sim737 {
 struct Flight737 {
   replay::StoryPlayer out;
   Settings set;
-  /// X-Plane's own values (what aircraft/xp_common reads).
+  /// X-Plane-common snapshot fields (mirroring src/aircraft/xp_common.cpp).
   SimState x;
-  /// The 737's values.
+  /// Raw Zibo / LevelUp 737 dataref values decoded each tick.
   Raw r;
   zibo737::Signals signals;
   Purser purser{out, 42};
@@ -92,16 +92,15 @@ struct Flight737 {
   replay::LogCapture logs;
   std::string storyName = xn::testing::nextGoldenName();
   std::string lastStatus;
-  // The cabin crew (VP_SPEC § 4.7). Off unless a test switches it on: the
-  // crew's plan and the 737's decisions then run every tick against `sim`,
-  // and the passenger doors the purser sees are the simulated ones.
+  // Cabin crew simulation (docs/VP_SPEC.md § 4.7). Disabled unless a test
+  // enables it; when on, CabinCrew and zibo737::Crew run every tick against
+  // `sim`, feeding simulated door states back into `r.doors`.
   bool crewOn = false;
   CabinCrew crew{7};
   zibo737::Crew crew737;
   zibo737::Crew::Switches sw;
   Sim737 sim;
-  // The EFB's Airside Services (VP_SPEC § 4.1c): -1, none, unless a test
-  // runs it.
+  // EFB Airside Services state (docs/VP_SPEC.md § 4.1c); -1 disables it.
   int autoFlight = -1;
   int noSmokingOption = 0;
   zibo737::AirsideFollow airside;
@@ -125,11 +124,10 @@ struct Flight737 {
     out.durations[AnnType::SafetyBriefing] = 150;
     out.durations[AnnType::BoardingMusic] = 0;
     set.chainGap = 2;
-    set.boardingStart = static_cast<int>(BoardingStart::Doors);
     x.onGround = true;
     x.sunPitchDeg = 30;
     x.acfIcao = "B738";
-    // A LevelUp 737-800 at the gate on APU power, cold and dark otherwise.
+    // Baseline state: 737-800 at the gate on APU power, engines and lights off.
     r.flightPhase = 0;
     r.airGround = 1;
     r.apTakeoff = 0;
@@ -153,7 +151,7 @@ struct Flight737 {
     r.masks = 0;
     r.cockpitDoor = 0;
     r.cruiseAlt = 36000;
-    purser.setAircraft(zibo737::makeType(model, zibo737::Options{}, r.seats));
+    purser.setAircraft(zibo737::makeType(model, zibo737::Options{}));
   }
 
   /// Applies `change`, then holds the state for `seconds`, ticking at 4 Hz.
@@ -161,13 +159,15 @@ struct Flight737 {
            const std::function<void(SimState&, Raw&)>& change = {}) {
     if (change) change(x, r);
     if (crewOn) {
-      // A door the scene opens or closes is the user's or the ground crew's.
+      // Mirror scene-initiated door changes into the simulated aircraft as
+      // external actions.
       for (size_t i = 0; i < 4 && i < r.doors.size(); ++i)
         if (r.doors[i] != sim.r.door[i])
           sim.r.door[i] = sim.target[i] = r.doors[i];
     }
     if (!settled) {
-      settled = true;  // the purser takes the start state after 10 s
+      // First call adds 10.25 s so the purser clears its 10 s startup window.
+      settled = true;
       seconds += 10.25;
     }
     for (double e = 0; e < seconds; e += 0.25) {
@@ -216,27 +216,37 @@ struct Flight737 {
         out.played.begin());
   }
 
-  // Segments of a normal 737 flight.
+  // Cycles NO SMOKING AUTO -> OFF -> AUTO twice to trigger boarding
+  // (docs/VP_SPEC.md § 4.1a); AUTO is lit while the gear lever is down.
+  void doubleFlick() {
+    for (int k = 0; k < 2; ++k) {
+      run(1, [](SimState&, Raw& r) { r.noSmokingSwitch = 0; });
+      run(1, [](SimState&, Raw& r) { r.noSmokingSwitch = 1; });
+    }
+  }
+
   void boardAndDepart() {
-    run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });  // L1 open
+    run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });  // Open L1.
+    doubleFlick();
     run(600);
     run(20, [](SimState&, Raw& r) { r.doors[0] = 0; });
     run(10, [](SimState& x, Raw& r) {
       x.beacon = true;
       r.seatbeltSwitch = 2, r.seatbeltLight = 1;
     });
-    run(60, [](SimState& x, Raw&) { x.gsKt = 2; });  // pushback
+    run(60, [](SimState& x, Raw&) { x.gsKt = 2; });  // Pushback.
     run(60, [](SimState& x, Raw& r) {
       x.enginesRunning = 2, x.gsKt = 0;
-      r.genOff1 = r.genOff2 = 0;  // the engine generators take the buses
+      r.genOff1 = r.genOff2 = 0;  // Engine generators take both AC buses.
       r.parkBrake = 0;
     });
     x.gsKt = 15;
-    // D-33: the cabin's call plays without an answer on the 737.
+    // On the 737, CabinSecured plays without a cockpit answer
+    // (docs/VP_SPEC.md (D-33)).
     runUntil([&] { return count("CabinSecured(takeoff)#ip") == 1; }, 600);
     run(15);
   }
-  // Lining up: the strobes and the landing lights on.
+  // Strobes ON (1) and retractable/fixed landing lights ON (2 / 1).
   void lineUp() {
     run(20, [](SimState&, Raw& r) {
       r.positionLight = 1;
@@ -279,7 +289,7 @@ struct Flight737 {
     run(300, [approach](SimState& x, Raw& r) {
       x.aglFt = 3000, x.mslFt = 3000;
       r.flightPhase = approach;
-      r.gearHandle = 1;  // NO SMOKING at AUTO lights
+      r.gearHandle = 1;  // Gear down lights NO SMOKING while at AUTO.
       r.retractableLights = {2, 2};
     });
     run(30, [](SimState& x, Raw&) { x.aglFt = 500; });
@@ -333,7 +343,7 @@ TEST_CASE(
   f.boardAndDepart();
   CHECK(f.count("BoardingWelcome") >= 2);
   CHECK(f.count("BoardingComplete") == 1);
-  CHECK(f.count("ArmDoors") == 1);  // no slides: the beacon arms the doors
+  CHECK(f.count("ArmDoors") == 1);  // No slides dataref: beacon triggers it.
   CHECK(f.count("CabinSecured(takeoff)#ip") == 1);
   f.lineUp();
   CHECK(f.count("CrewTakeSeats(takeoff)") == 1);
@@ -370,9 +380,9 @@ TEST_CASE("737: an FMC that was never set up: the purser estimates the phase") {
 TEST_CASE("737: the cabin's interphone call needs no answer (D-33)") {
   Flight737 f;
   f.run(5);
-  f.boardAndDepart();  // waits for CabinSecured to play
+  f.boardAndDepart();  // Runs through taxi until CabinSecured plays.
   CHECK(f.count("CabinSecured(takeoff)#ip") == 1);
-  CHECK(f.out.chimes == 1);  // one chime, no retries
+  CHECK(f.out.chimes == 1);  // One chime, no unanswered retries.
   CHECK(!f.purser.calling());
   bool noAnswer = false;
   for (const auto& r : f.purser.timeline())
@@ -381,14 +391,85 @@ TEST_CASE("737: the cabin's interphone call needs no answer (D-33)") {
   CHECK(noAnswer);
 }
 
-TEST_CASE("737: the cabin call is the overhead ATTEND button") {
+TEST_CASE(
+    "737: ATTEND is the cabin call: it starts nothing, halves the loading, "
+    "three presses complete boarding (D-21)") {
   Flight737 f;
   f.run(5);
   f.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  f.purser.cabinCall();  // Simulates laminar/B738/push_button/attend.
+  f.run(30);
+  REQUIRE(f.purser.stageLabel() == "At the gate");
+  f.doubleFlick();
   REQUIRE(f.purser.stageLabel() == "Boarding");
-  f.purser.cabinCall();  // the module reports laminar/B738/push_button/attend
-  f.run(90);
-  CHECK(f.count("BoardingComplete") == 1);  // D-21: a call speeds boarding
+  const double left = f.purser.boardingEndsAt() - f.t;
+  f.purser.cabinCall();
+  f.run(0.25);
+  CHECK(f.purser.boardingEndsAt() - f.t ==
+        doctest::Approx(left / 2).epsilon(0.01));
+  f.purser.cabinCall();
+  f.purser.cabinCall();
+  f.purser.cabinCall();
+  f.run(20);
+  CHECK(f.count("BoardingComplete") == 1);
+}
+
+TEST_CASE("737: loading the payload on the EFB at the gate starts boarding") {
+  Flight737 f;
+  f.r.pax = 0;
+  f.run(5);
+  f.run(60, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(5, [](SimState&, Raw& r) { r.pax = 162; });  // Instant EFB load.
+  CHECK(f.purser.stageLabel() == "Boarding");
+}
+
+TEST_CASE(
+    "737: ATTEND before Airside starts nothing; Airside then runs the "
+    "boarding, loaded is BoardingComplete at once (Run3(XN))") {
+  // Regression guard: pressing ATTEND before Airside Services starts must not
+  // start timed boarding on its own; otherwise Airside's eventual "loaded"
+  // state (3) is ignored because boarding is already running under a timer.
+  Flight737 f;
+  f.r.pax = 0;
+  f.autoFlight = 0;
+  f.run(5);
+  f.run(200, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  f.purser.cabinCall();
+  f.run(60);
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.autoFlight = 1;
+  f.run(120);
+  f.autoFlight = 2;
+  f.run(200);
+  // Cycle NO SMOKING OFF -> AUTO as prompted by the EFB tablet.
+  f.run(2, [](SimState&, Raw& r) { r.noSmokingSwitch = 0; });
+  f.run(30, [](SimState&, Raw& r) { r.noSmokingSwitch = 1; });
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  for (int pax = 1; pax <= 160; ++pax)
+    f.run(4, [pax](SimState&, Raw& r) { r.pax = pax; });
+  CHECK(f.count("BoardingComplete") == 0);
+  f.autoFlight = 3;  // Airside state 3: loaded.
+  f.run(15);
+  CHECK(f.count("BoardingComplete") == 1);
+
+  // If manual boarding started via double flick first, Airside takes over once
+  // it begins.
+  Flight737 g;
+  g.r.pax = 0;
+  g.autoFlight = 0;
+  g.run(5);
+  g.doubleFlick();
+  REQUIRE(g.purser.stageLabel() == "Boarding");
+  g.autoFlight = 1;
+  g.run(5);
+  CHECK(g.purser.boardingEndsAt() > 1e11);  // Sentinel: driven by Airside.
+  g.autoFlight = 2;
+  g.run(2400);  // Exceeds any timed estimate; still waits for Airside state 3.
+  CHECK(g.count("BoardingComplete") == 0);
+  g.autoFlight = 3;
+  g.run(15);
+  CHECK(g.count("BoardingComplete") == 1);
 }
 
 TEST_CASE("737: a go-around and a second approach") {
@@ -407,7 +488,7 @@ TEST_CASE("737: a go-around and a second approach") {
   });
   f.run(120, [](SimState& x, Raw& r) {
     x.vsFpm = 2000, x.aglFt = 3000, x.mslFt = 3000;
-    r.flightPhase = 8;  // TO/GA pressed
+    r.flightPhase = 8;  // FMC phase 8: go-around (TO/GA).
   });
   CHECK(f.purser.phase() == Phase::GA);
   f.run(400, [](SimState& x, Raw& r) {
@@ -431,6 +512,7 @@ TEST_CASE("737: a power transfer at the gate doesn't stop the boarding music") {
   Flight737 f;
   f.run(5);
   f.run(60, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  f.doubleFlick();
   REQUIRE(f.purser.stageLabel() == "Boarding");
   REQUIRE(!f.out.music.empty());
   const size_t changes = f.out.music.size();
@@ -449,9 +531,11 @@ TEST_CASE("737: the -600 boards its smaller cabin sooner") {
   small.r.seats = 110;
   small.run(5);
   small.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  small.doubleFlick();
   Flight737 big;
   big.run(5);
   big.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  big.doubleFlick();
   REQUIRE(small.purser.boardingEndsAt() > 0);
   REQUIRE(big.purser.boardingEndsAt() > 0);
   CHECK(small.purser.boardingEndsAt() < big.purser.boardingEndsAt());
@@ -463,17 +547,18 @@ TEST_CASE("737 cabin crew: doors and cabin lights through a night flight") {
   Flight737 f;
   f.crewOn = true;
   f.sw.doors = f.sw.lights = true;
-  f.sw.nightPreset = 1;  // Night
+  f.sw.nightPreset = 1;  // 1 = Night preset.
   f.x.sunPitchDeg = -12;
-  // At the gate the airstairs are out and the forward cargo door is open.
+  // Start with airstairs deployed (airstairsHidden == 0) and FwdCargo open.
   f.sim.r.airstairsHidden = 0;
   f.sim.r.airstairRatio = f.sim.stairsTarget = 1;
   f.sim.r.door[at(Door::FwdCargo)] = f.sim.target[at(Door::FwdCargo)] = 1;
   f.run(5);
-  f.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });  // L1 open: boarding
+  f.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });  // Open L1.
+  f.doubleFlick();
   CHECK(f.sim.r.paxLighting == zibo737::kWhiteBright);
   f.run(600);
-  CHECK(f.sim.ran.empty());  // nothing moves while boarding
+  CHECK(f.sim.ran.empty());  // Crew leaves doors/lights alone while boarding.
 
   // The beacon completes boarding with L1 still open: the airstairs are
   // stowed first, then every door closes.
@@ -488,7 +573,7 @@ TEST_CASE("737 cabin crew: doors and cabin lights through a night flight") {
   CHECK(f.sim.r.door[at(Door::FwdCargo)] == 0);
   CHECK(f.count("ArmDoors") == 1);
 
-  f.run(60, [](SimState& x, Raw&) { x.gsKt = 2; });  // pushback
+  f.run(60, [](SimState& x, Raw&) { x.gsKt = 2; });  // Pushback.
   f.run(60, [](SimState& x, Raw& r) {
     x.enginesRunning = 2, x.gsKt = 0;
     r.genOff1 = r.genOff2 = 0;
@@ -496,7 +581,7 @@ TEST_CASE("737 cabin crew: doors and cabin lights through a night flight") {
   });
   f.x.gsKt = 15;
   f.runUntil([&] { return f.purser.calling(); }, 600);
-  CHECK(f.sim.r.paxLighting == zibo737::kWhiteBright);  // taxiing
+  CHECK(f.sim.r.paxLighting == zibo737::kWhiteBright);  // Bright while taxiing.
   f.lineUp();
   CHECK(f.count("CabinDim(takeoff)") == 1);
   CHECK(f.sim.r.paxLighting == zibo737::kTakeoffLanding);
@@ -504,7 +589,7 @@ TEST_CASE("737 cabin crew: doors and cabin lights through a night flight") {
   f.takeoffAndClimb();
   REQUIRE(f.count("AfterTakeoff") == 1);
   REQUIRE(f.count("CabinService") == 1);
-  CHECK(f.sim.r.paxLighting == zibo737::kWhiteMedium);  // the service
+  CHECK(f.sim.r.paxLighting == zibo737::kWhiteMedium);  // Raised for service.
 
   f.run(300, [](SimState& x, Raw& r) {
     x.vsFpm = -2000, x.aglFt = 20000, x.mslFt = 20000;
@@ -512,7 +597,7 @@ TEST_CASE("737 cabin crew: doors and cabin lights through a night flight") {
     r.seatbeltSwitch = 2, r.seatbeltLight = 1;
   });
   REQUIRE(f.count("DescentStarted") == 1);
-  CHECK(f.sim.r.paxLighting == zibo737::kNight);  // the service is over
+  CHECK(f.sim.r.paxLighting == zibo737::kNight);  // Service over on descent.
   f.run(400, [](SimState& x, Raw&) { x.aglFt = 9000, x.mslFt = 9000; });
   f.run(300, [](SimState& x, Raw& r) {
     x.aglFt = 3000, x.mslFt = 3000;
@@ -553,9 +638,10 @@ TEST_CASE(
   Flight737 f;
   f.crewOn = true;
   f.sw.doors = true;
-  f.sim.r.autoFlight = 2;  // the EFB's turnaround is loading the aircraft
+  f.sim.r.autoFlight = 2;  // Airside loading: crew leaves doors to aircraft.
   f.run(5);
   f.run(30, [](SimState&, Raw& r) { r.doors[0] = 1; });
+  f.doubleFlick();
   f.run(10, [](SimState& x, Raw& r) {
     x.beacon = true;
     r.seatbeltSwitch = 2, r.seatbeltLight = 1;
@@ -569,11 +655,14 @@ TEST_CASE(
 TEST_CASE("737: a call waits while the aircraft's own captain message plays") {
   Flight737 f;
   f.run(5);
-  // Boarding starts while the captain's welcome (55 s) plays.
-  f.run(90, [](SimState&, Raw& r) {
+  // Boarding starts while the aircraft's captain welcome is active
+  // (msgPlaying > 0).
+  f.run(30, [](SimState&, Raw& r) {
     r.doors[0] = 1;
     r.msgPlaying = 40;
   });
+  f.doubleFlick();
+  f.run(56);
   REQUIRE(f.purser.stageLabel() == "Boarding");
   CHECK(f.count("BoardingWelcome") == 0);
   f.run(10, [](SimState&, Raw& r) { r.msgPlaying = 0; });
@@ -584,32 +673,34 @@ TEST_CASE(
     "737 following Airside Services: boarding on its NO SMOKING rule, "
     "complete when loaded, deboarding with it (Run1(XN), D-29)") {
   Flight737 f;
-  f.r.pax = 0;  // Airside boards the passengers
+  f.r.pax = 0;  // Starts empty; Airside increments pax count during loading.
   f.r.noSmokingSwitch = 1;
   f.autoFlight = 0;
   f.run(5);
-  // Airside starts loading and opens L1: the doors rule doesn't board.
+  // Airside states 1 -> 2 (loading) with L1 open must not start boarding yet.
   f.autoFlight = 1;
   f.run(1);
   f.autoFlight = 2;
   f.run(300, [](SimState&, Raw& r) { r.doors[0] = 1; });
   CHECK(f.count("BoardingWelcome") == 0);
-  // A cabin call doesn't board either (Run1(XN) pressed ATTEND first).
+  // Regression guard: pressing ATTEND before Airside prompts for NO SMOKING
+  // must not start boarding.
   f.purser.cabinCall();
   f.run(60, [](SimState&, Raw& r) { r.noSmokingSwitch = 2; });
-  CHECK(f.count("BoardingWelcome") == 0);  // ON, but never OFF since
-  // The tablet asks for NO SMOKING: OFF, then ON. Boarding starts.
+  CHECK(f.count("BoardingWelcome") == 0);  // ON, but never cycled through OFF.
+  // Cycling NO SMOKING OFF -> ON satisfies Airside's boarding prompt.
   f.run(2, [](SimState&, Raw& r) { r.noSmokingSwitch = 0; });
   f.run(60, [](SimState&, Raw& r) { r.noSmokingSwitch = 2; });
   CHECK(f.count("BoardingWelcome") == 1);
-  // The passengers board, far longer than the model would take.
+  // Board passengers slowly, exceeding the timed model, so Airside owns
+  // completion.
   for (int pax = 1; pax <= 149; ++pax)
     f.run(4, [pax](SimState&, Raw& r) { r.pax = pax; });
   CHECK(f.count("BoardingComplete") == 0);
-  f.autoFlight = 3;  // loaded
+  f.autoFlight = 3;  // Airside state 3: loaded.
   f.run(5);
   CHECK(f.count("BoardingComplete") == 1);
-  CHECK(f.count("BoardingWelcome") >= 3);  // every 2-6 min meanwhile
+  CHECK(f.count("BoardingWelcome") >= 3);  // Periodic welcomes during boarding.
   f.run(20, [](SimState&, Raw& r) { r.doors[0] = 0; });
   f.run(10, [](SimState& x, Raw& r) {
     x.beacon = true;
@@ -627,7 +718,7 @@ TEST_CASE(
   f.run(15);
   f.lineUp();
   f.takeoffAndClimb();
-  // The arrival: parked, beacon off; Airside moves on by itself.
+  // Descend, land, and park; Airside drives the turnaround sequence on arrival.
   f.run(300, [](SimState& x, Raw& r) {
     x.vsFpm = -2000, x.aglFt = 20000, x.mslFt = 20000;
     r.flightPhase = 5;
@@ -654,7 +745,8 @@ TEST_CASE(
   });
   CHECK(f.count("DisarmDoors") == 1);
   f.autoFlight = 4;
-  f.run(120);  // its cargo doors and jetway take a while: no fallback
+  // State 4 (parked): cargo doors and jetway take time; fallback must not fire.
+  f.run(120);
   CHECK(f.count("DeboardingStarted") == 0);
   f.autoFlight = 5;
   f.run(20);
@@ -663,7 +755,7 @@ TEST_CASE(
   CHECK(f.count("DeboardingStarted") == 1);
   for (int pax = 148; pax >= 0; pax -= 4)
     f.run(2, [pax](SimState&, Raw& r) { r.pax = pax; });
-  CHECK(f.count("DeboardingComplete") == 0);  // until Airside is done
+  CHECK(f.count("DeboardingComplete") == 0);  // Waits for Airside state 0.
   f.autoFlight = 0;
   f.run(10);
   CHECK(f.count("DeboardingComplete") == 1);
@@ -673,36 +765,42 @@ TEST_CASE(
 TEST_CASE("737 Airside follow: the tablet's rule, the fallback, a late start") {
   zibo737::AirsideFollow a;
   AircraftServices svc;
+  // update(autoFlightState, noSmokingSwitch, noSmokingOption, pax, svc);
+  // see docs/aircraft/zibo737.md § 5.
   a.update(0, 1, 0, 0, svc);
   CHECK(!svc.running);
-  a.update(2, 1, 0, 0, svc);  // loading, NO SMOKING still at AUTO
+  a.update(2, 1, 0, 0, svc);  // Loading, NO SMOKING still at AUTO.
   CHECK(svc.running);
   CHECK(!svc.boardingStarted);
+  // Preparation phase: cleaning, catering, cargo (docs/VP_SPEC.md (D-36)).
+  CHECK(svc.preparing);
   CHECK(svc.stage.find("NO SMOKING") != std::string::npos);
   a.update(2, 0, 0, 0, svc);
   CHECK(!svc.boardingStarted);
-  a.update(2, 1, 0, 0, svc);  // OFF then AUTO
+  a.update(2, 1, 0, 0, svc);  // OFF -> AUTO satisfies the boarding prompt.
   CHECK(svc.boardingStarted);
+  CHECK(!svc.preparing);
   CHECK(svc.stage.empty());
-  // Chime only: the same switch, worded as the CHIME.
+  // Option 1 (chime only): same switch rule, prompt refers to CHIME.
   zibo737::AirsideFollow c;
   c.update(1, 1, 1, 0, svc);
   CHECK(svc.stage.empty());
   c.update(2, 1, 1, 0, svc);
   CHECK(svc.stage.find("CHIME") != std::string::npos);
-  // No switch on this aircraft: boarding starts by itself.
+  // Option 2 (no switch fitted): boarding starts immediately in state 2.
   zibo737::AirsideFollow n;
   n.update(2, 1, 2, 0, svc);
   CHECK(svc.boardingStarted);
-  // Xnounce loaded late, the switch already set: the first passenger.
+  // Loaded late with switch already ON: first pax increment starts boarding.
   zibo737::AirsideFollow late;
   late.update(2, 2, 0, 12, svc);
   CHECK(!svc.boardingStarted);
   late.update(2, 2, 0, 13, svc);
   CHECK(svc.boardingStarted);
-  // Loaded, through the flight, the arrival, and done.
+  // Transitions through loaded (3), parked (4), deboarding (7), and idle (0).
   late.update(3, 2, 0, 149, svc);
   CHECK(svc.boardingComplete);
+  CHECK(!svc.preparing);
   late.update(4, 0, 0, 149, svc);
   CHECK(!svc.deboardingStarted);
   late.update(7, 0, 0, 100, svc);
@@ -710,7 +808,7 @@ TEST_CASE("737 Airside follow: the tablet's rule, the fallback, a late start") {
   late.update(0, 0, 0, 0, svc);
   CHECK(!svc.running);
   CHECK(svc.deboardingComplete);
-  CHECK(svc.boardingComplete);  // until the next departure starts
+  CHECK(svc.boardingComplete);  // Stays set until next departure (state 1).
   late.update(1, 0, 0, 0, svc);
   CHECK(!svc.boardingComplete);
   CHECK(!svc.deboardingComplete);

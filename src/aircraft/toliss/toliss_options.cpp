@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/toliss/toliss_options.h`; the interface is
-/// documented there.
 #include "aircraft/toliss/toliss_options.h"
 
 #include <algorithm>
@@ -11,35 +8,6 @@ namespace xn::toliss {
 
 std::vector<SettingDef> settingDefs(Options& o) {
   using namespace setting;
-  std::vector<SettingDef> boarding = {
-      number("boarding", "a319_min", "A319 lead min (min)",
-             "Boarding starts this long before the ETD with an empty cabin.",
-             &o.a319.minMin, 0, 120),
-      number("boarding", "a319_max", "A319 lead max (min)",
-             "... and this long before it with a full cabin.", &o.a319.maxMin,
-             0, 120),
-      integer("boarding", "a319_seats", "A319 seats",
-              "Seats when the SimBrief plan doesn't give them.", &o.a319.seats,
-              1, 400),
-      number("boarding", "a320_min", "A320 lead min (min)",
-             "Boarding starts this long before the ETD with an empty cabin.",
-             &o.a320.minMin, 0, 120),
-      number("boarding", "a320_max", "A320 lead max (min)",
-             "... and this long before it with a full cabin.", &o.a320.maxMin,
-             0, 120),
-      integer("boarding", "a320_seats", "A320 seats",
-              "Seats when the SimBrief plan doesn't give them.", &o.a320.seats,
-              1, 400),
-      number("boarding", "a321_min", "A321 lead min (min)",
-             "Boarding starts this long before the ETD with an empty cabin.",
-             &o.a321.minMin, 0, 120),
-      number("boarding", "a321_max", "A321 lead max (min)",
-             "... and this long before it with a full cabin.", &o.a321.maxMin,
-             0, 120),
-      integer("boarding", "a321_seats", "A321 seats",
-              "Seats when the SimBrief plan doesn't give them.", &o.a321.seats,
-              1, 400),
-  };
   std::vector<SettingDef> cockpit = {
       integer("toliss", "acp_pa_index", "ACP PA knob index",
               "Index of the PA reception knob in the ToLiss ACP arrays (see "
@@ -71,10 +39,6 @@ std::vector<SettingDef> settingDefs(Options& o) {
            &o.volumeOverrideRef),
   };
   std::vector<SettingDef> all;
-  for (SettingDef& d : boarding) {
-    d.page = SettingPage::Boarding;
-    all.push_back(std::move(d));
-  }
   for (SettingDef& d : cockpit) {
     d.page = SettingPage::Aircraft;
     all.push_back(std::move(d));
@@ -86,15 +50,13 @@ std::vector<SettingDef> settingDefs(Options& o) {
   return all;
 }
 
-void normalize(Options& o) {
-  for (BoardingLead* lead : {&o.a319, &o.a320, &o.a321})
-    if (lead->maxMin < lead->minMin) std::swap(lead->minMin, lead->maxMin);
-}
+void normalize(Options&) {}
 
 std::vector<std::string> migrate(const Ini& ini, Options& o) {
   std::vector<std::string> notes;
   if (settingsVersionOf(ini) < 2) {
-    // 0.2.0 shipped index 7 as the PA knob. It is the ILS knob.
+    // 0.2.0 shipped index 7 as the default PA knob, which is actually the ILS
+    // knob.
     if (const std::string* v = ini.get("toliss", "acp_pa_index");
         v && trim(*v) == "7") {
       o.acpPaIndex = 15;

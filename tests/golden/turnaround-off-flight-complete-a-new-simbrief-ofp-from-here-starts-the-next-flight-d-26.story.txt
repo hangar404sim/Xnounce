@@ -1,186 +1,187 @@
 # turnaround off: flight complete; a new SimBrief OFP from here starts the next flight (D-26)
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    30.50  note   boarding started (doors open), complete in 22:37
-    30.50  out    music on
-    30.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-    30.50  next   BoardingWelcome in 0:39 | BoardingComplete in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    70.50  out    play BoardingWelcome
-    70.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-    70.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now BoardingWelcome
-    70.50  next   BoardingWelcome in 5:07 | BoardingComplete in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    78.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-    78.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-    78.50  next   BoardingWelcome in 4:59 | BoardingComplete in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   377.75  out    play BoardingWelcome
-   377.75  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-   377.75  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now BoardingWelcome
-   377.75  next   BoardingWelcome in 4:23 | BoardingComplete in 16:50 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   385.75  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-   385.75  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-   385.75  next   BoardingWelcome in 4:15 | BoardingComplete in 16:42 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   641.00  out    play BoardingWelcome
-   641.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-   641.00  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now BoardingWelcome
-   641.00  next   BoardingWelcome in 3:46 | BoardingComplete in 12:27 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   649.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-   649.00  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-   649.00  next   BoardingWelcome in 3:38 | BoardingComplete in 12:19 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   665.50  note   boarding complete (beacon on)
-   665.50  out    music off
-   665.50  out    play BoardingComplete
-   665.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
-   665.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
-   665.50  next   ArmDoors now
-   673.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
-   673.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-   673.50  next   ArmDoors now
-   675.50  out    play ArmDoors
-   675.50  event  ArmDoors playing: ArmDoors @z-1/l43200
-   675.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
-   675.50  next   -
-   683.50  event  ArmDoors played: ArmDoors @z-1/l43200
-   683.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-   683.50  next   PreSafetyBriefing in 1:00
-   743.50  out    play PreSafetyBriefing
-   743.50  event  PreSafetyBriefing playing: PreSafetyBriefing @z-1/l43200
-   743.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now PreSafetyBriefing
-   743.50  next   SafetyBriefing now
-   751.50  event  PreSafetyBriefing played: PreSafetyBriefing @z-1/l43200
-   751.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-   751.50  next   SafetyBriefing now
-   753.50  out    play SafetyBriefing
-   753.50  event  SafetyBriefing playing: SafetyBriefing @z-1/l43200
-   753.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now SafetyBriefing
-   753.50  next   -
-   903.50  event  SafetyBriefing played: SafetyBriefing @z-1/l43200
-   903.50  state  Cabin check before takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-   903.50  next   -
-  1023.75  out    chime
-  1023.75  event  CabinSecured(takeoff) queued: cabin calling: pull CAB on the ACP @z-1/l43200
-  1023.75  state  Cabin secured, waiting for line-up | PreFlight | calling | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff): cabin calling, attempt 1
-  1023.75  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
-  1024.00  out    play CabinSecured(takeoff)#ip
-  1024.00  event  CabinSecured(takeoff) playing: CabinSecured(takeoff)#ip (CAB answered) @z-1/l43200
-  1024.00  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff)
-  1024.00  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
-  1032.00  event  CabinSecured(takeoff) played: CabinSecured(takeoff)#ip (CAB answered) @z-1/l43200
-  1032.00  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-  1032.00  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a cabin call while taxiing
-  1039.00  note   line-up signal (landing lights ON)
-  1039.00  out    play CrewTakeSeats(takeoff)
-  1039.00  event  CrewTakeSeats(takeoff) playing: CrewTakeSeats(takeoff) @z-1/l43200
-  1039.00  state  Crew seated for takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CrewTakeSeats (takeoff)
-  1039.00  next   -
-  1047.00  event  CrewTakeSeats(takeoff) played: CrewTakeSeats(takeoff) @z-1/l43200
-  1047.00  state  Crew seated for takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-  1047.00  next   -
-  1059.00  note   takeoff thrust (FMGS takeoff phase)
-  1059.00  state  Takeoff | Takeoff | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1059.00  next   -
-  1109.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1109.00  next   AfterTakeoff in 0:33
-  1142.50  out    play AfterTakeoff
-  1142.50  event  AfterTakeoff playing: AfterTakeoff @z-1/l43200
-  1142.50  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now AfterTakeoff
-  1142.50  next   -
-  1150.50  event  AfterTakeoff played: AfterTakeoff @z-1/l43200
-  1150.50  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1150.50  next   -
-  1314.00  out    play SeatbeltSignOff
-  1314.00  event  SeatbeltSignOff playing: SeatbeltSignOff @z-1/l43200
-  1314.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now SeatbeltSignOff
-  1314.00  next   -
-  1322.00  event  SeatbeltSignOff played: SeatbeltSignOff @z-1/l43200
-  1322.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1322.00  next   -
-  1339.00  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1339.00  next   CabinService in 4:00
-  1579.25  out    play CabinService
-  1579.25  event  CabinService playing: CabinService @z-1/l43200
-  1579.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinService
-  1579.25  next   -
-  1587.25  event  CabinService played: CabinService @z-1/l43200
-  1587.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  1587.25  next   -
-  2239.00  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  2239.00  next   DescentStarted in 1:09
-  2308.25  out    play DescentStarted
-  2308.25  event  DescentStarted playing: DescentStarted @z-1/l43200
-  2308.25  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DescentStarted
-  2308.25  next   -
-  2316.25  event  DescentStarted played: DescentStarted @z-1/l43200
-  2316.25  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  2316.25  next   -
-  2539.00  out    chime
-  2539.00  event  CabinSecured(landing) queued: cabin calling: pull CAB on the ACP @z-1/l43200
-  2539.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing): cabin calling, attempt 1
-  2539.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
-  2569.00  out    chime
-  2569.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 2 | now CabinSecured (landing): cabin calling, attempt 2
-  2569.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
-  2599.00  out    chime
-  2599.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 3 | now CabinSecured (landing): cabin calling, attempt 3
-  2599.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
-  2629.00  out    chime
-  2629.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 4 | now CabinSecured (landing): cabin calling, attempt 4
-  2629.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
-  2659.00  event  CabinSecured(landing) call unanswered: no answer after 3 retries @z-1/l43200
-  2659.00  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  2659.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
-  2939.00  note   seats-for-landing signal (gear down)
-  2939.00  out    play CrewTakeSeats(landing)
-  2939.00  event  CrewTakeSeats(landing) playing: CrewTakeSeats(landing) @z-1/l43200
-  2939.00  state  Approach, crew seated | Approach | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CrewTakeSeats (landing)
-  2939.00  next   -
-  2947.00  event  CrewTakeSeats(landing) played: CrewTakeSeats(landing) @z-1/l43200
-  2947.00  state  Approach, crew seated | Approach | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  2947.00  next   -
-  3269.00  note   touchdown (on ground)
-  3269.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3269.00  next   -
-  3289.00  out    play AfterLanding
-  3289.00  event  AfterLanding playing: AfterLanding @z-1/l43200
-  3289.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now AfterLanding
-  3289.00  next   -
-  3297.00  event  AfterLanding played: AfterLanding @z-1/l43200
-  3297.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3297.00  next   -
-  3439.00  out    play DisarmDoors
-  3439.00  event  DisarmDoors playing: DisarmDoors @z-1/l43200
-  3439.00  state  At the stand | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DisarmDoors
-  3439.00  next   -
-  3447.00  event  DisarmDoors played: DisarmDoors @z-1/l43200
-  3447.00  state  At the stand | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3447.00  next   -
-  3469.00  out    music on
-  3469.00  out    play DeboardingStarted
-  3469.00  event  DeboardingStarted playing: DeboardingStarted @z-1/l43200
-  3469.00  state  Deboarding | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingStarted
-  3469.00  next   DeboardingComplete in 3:45
-  3477.00  event  DeboardingStarted played: DeboardingStarted @z-1/l43200
-  3477.00  state  Deboarding | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3477.00  next   DeboardingComplete in 3:37
-  3694.00  out    music off
-  3694.00  out    play DeboardingComplete
-  3694.00  event  DeboardingComplete playing: DeboardingComplete @z-1/l43200
-  3694.00  state  Deboarding complete | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingComplete
-  3694.00  next   -
-  3702.00  event  DeboardingComplete played: DeboardingComplete @z-1/l43200
-  3702.00  state  Deboarding complete | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
-  3702.00  next   -
-  3702.25  note   flight complete: a new SimBrief OFP from this airport starts the next flight (Turnaround is off)
-  3702.25  state  Flight complete | Done | pack locked | took off | flight complete | boarding -1.00..-1.00 | attempt 1 | now -
-  3702.25  next   Next flight with a new SimBrief OFP from this airport (or switch on Settings > Announcements > Turnaround)
-  4509.00  note   new SimBrief OFP for this airport: the next flight begins
-  4509.00  state  At the gate | Done | boarding -1.00..-1.00 | attempt 1 | now -
-  4509.00  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-  4524.00  note   boarding started (doors open), complete in 28:17
-  4524.00  out    music on
-  4524.00  state  Boarding | Done | boarding 4524.00..6221.35 | attempt 1 | now -
-  4524.00  next   BoardingWelcome in 0:38 | BoardingComplete in 28:17 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    48.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    48.50  out    music on
+    48.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    48.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    88.50  out    play BoardingWelcome
+    88.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    88.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now BoardingWelcome
+    88.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    96.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+    96.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    96.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   395.75  out    play BoardingWelcome
+   395.75  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   395.75  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now BoardingWelcome
+   395.75  next   BoardingWelcome in 4:23 | BoardingComplete, doors close in 16:50 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   403.75  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   403.75  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+   403.75  next   BoardingWelcome in 4:15 | BoardingComplete, doors close in 16:42 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   659.00  out    play BoardingWelcome
+   659.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   659.00  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now BoardingWelcome
+   659.00  next   BoardingWelcome in 3:46 | BoardingComplete, doors close in 12:27 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   667.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   667.00  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+   667.00  next   BoardingWelcome in 3:38 | BoardingComplete, doors close in 12:19 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   669.50  note   boarding complete (beacon on)
+   669.50  out    music off
+   669.50  out    play BoardingComplete
+   669.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+   669.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+   669.50  next   ArmDoors now
+   677.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+   677.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+   677.50  next   ArmDoors now
+   679.50  out    play ArmDoors
+   679.50  event  ArmDoors playing: ArmDoors @z-1/l43200
+   679.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
+   679.50  next   -
+   687.50  event  ArmDoors played: ArmDoors @z-1/l43200
+   687.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+   687.50  next   PreSafetyBriefing in 1:00
+   747.50  out    play PreSafetyBriefing
+   747.50  event  PreSafetyBriefing playing: PreSafetyBriefing @z-1/l43200
+   747.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now PreSafetyBriefing
+   747.50  next   SafetyBriefing now
+   755.50  event  PreSafetyBriefing played: PreSafetyBriefing @z-1/l43200
+   755.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+   755.50  next   SafetyBriefing now
+   757.50  out    play SafetyBriefing
+   757.50  event  SafetyBriefing playing: SafetyBriefing @z-1/l43200
+   757.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now SafetyBriefing
+   757.50  next   -
+   907.50  event  SafetyBriefing played: SafetyBriefing @z-1/l43200
+   907.50  state  Cabin check before takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+   907.50  next   -
+  1027.75  out    chime
+  1027.75  event  CabinSecured(takeoff) queued: cabin calling: pull CAB on the ACP @z-1/l43200
+  1027.75  state  Cabin secured, waiting for line-up | PreFlight | calling | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff): cabin calling, attempt 1
+  1027.75  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING flick while taxiing
+  1028.00  out    play CabinSecured(takeoff)#ip
+  1028.00  event  CabinSecured(takeoff) playing: CabinSecured(takeoff)#ip (CAB answered) @z-1/l43200
+  1028.00  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (takeoff)
+  1028.00  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING flick while taxiing
+  1036.00  event  CabinSecured(takeoff) played: CabinSecured(takeoff)#ip (CAB answered) @z-1/l43200
+  1036.00  state  Cabin secured, waiting for line-up | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+  1036.00  next   CrewTakeSeats (takeoff) on line-up: landing lights ON, strobe ON, or a NO SMOKING flick while taxiing
+  1043.00  note   line-up signal (landing lights ON)
+  1043.00  out    play CrewTakeSeats(takeoff)
+  1043.00  event  CrewTakeSeats(takeoff) playing: CrewTakeSeats(takeoff) @z-1/l43200
+  1043.00  state  Crew seated for takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now CrewTakeSeats (takeoff)
+  1043.00  next   -
+  1051.00  event  CrewTakeSeats(takeoff) played: CrewTakeSeats(takeoff) @z-1/l43200
+  1051.00  state  Crew seated for takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+  1051.00  next   -
+  1063.00  note   takeoff thrust (FMGS takeoff phase)
+  1063.00  state  Takeoff | Takeoff | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1063.00  next   -
+  1113.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1113.00  next   AfterTakeoff in 0:33
+  1146.50  out    play AfterTakeoff
+  1146.50  event  AfterTakeoff playing: AfterTakeoff @z-1/l43200
+  1146.50  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now AfterTakeoff
+  1146.50  next   -
+  1154.50  event  AfterTakeoff played: AfterTakeoff @z-1/l43200
+  1154.50  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1154.50  next   -
+  1318.00  out    play SeatbeltSignOff
+  1318.00  event  SeatbeltSignOff playing: SeatbeltSignOff @z-1/l43200
+  1318.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now SeatbeltSignOff
+  1318.00  next   -
+  1326.00  event  SeatbeltSignOff played: SeatbeltSignOff @z-1/l43200
+  1326.00  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1326.00  next   -
+  1343.00  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1343.00  next   CabinService in 4:00
+  1583.25  out    play CabinService
+  1583.25  event  CabinService playing: CabinService @z-1/l43200
+  1583.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinService
+  1583.25  next   -
+  1591.25  event  CabinService played: CabinService @z-1/l43200
+  1591.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1591.25  next   -
+  2243.00  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  2243.00  next   DescentStarted in 1:09
+  2312.25  out    play DescentStarted
+  2312.25  event  DescentStarted playing: DescentStarted @z-1/l43200
+  2312.25  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DescentStarted
+  2312.25  next   -
+  2320.25  event  DescentStarted played: DescentStarted @z-1/l43200
+  2320.25  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  2320.25  next   -
+  2543.00  out    chime
+  2543.00  event  CabinSecured(landing) queued: cabin calling: pull CAB on the ACP @z-1/l43200
+  2543.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing): cabin calling, attempt 1
+  2543.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2573.00  out    chime
+  2573.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 2 | now CabinSecured (landing): cabin calling, attempt 2
+  2573.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2603.00  out    chime
+  2603.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 3 | now CabinSecured (landing): cabin calling, attempt 3
+  2603.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2633.00  out    chime
+  2633.00  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 4 | now CabinSecured (landing): cabin calling, attempt 4
+  2633.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2663.00  event  CabinSecured(landing) call unanswered: no answer after 3 retries @z-1/l43200
+  2663.00  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  2663.00  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  2943.00  note   seats-for-landing signal (gear down)
+  2943.00  out    play CrewTakeSeats(landing)
+  2943.00  event  CrewTakeSeats(landing) playing: CrewTakeSeats(landing) @z-1/l43200
+  2943.00  state  Approach, crew seated | Approach | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CrewTakeSeats (landing)
+  2943.00  next   -
+  2951.00  event  CrewTakeSeats(landing) played: CrewTakeSeats(landing) @z-1/l43200
+  2951.00  state  Approach, crew seated | Approach | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  2951.00  next   -
+  3273.00  note   touchdown (on ground)
+  3273.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  3273.00  next   -
+  3293.00  out    play AfterLanding
+  3293.00  event  AfterLanding playing: AfterLanding @z-1/l43200
+  3293.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now AfterLanding
+  3293.00  next   -
+  3301.00  event  AfterLanding played: AfterLanding @z-1/l43200
+  3301.00  state  Landed, taxiing in | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  3301.00  next   -
+  3443.00  out    play DisarmDoors
+  3443.00  event  DisarmDoors playing: DisarmDoors @z-1/l43200
+  3443.00  state  At the stand | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DisarmDoors
+  3443.00  next   -
+  3451.00  event  DisarmDoors played: DisarmDoors @z-1/l43200
+  3451.00  state  At the stand | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  3451.00  next   -
+  3473.00  out    music on
+  3473.00  out    play DeboardingStarted
+  3473.00  event  DeboardingStarted playing: DeboardingStarted @z-1/l43200
+  3473.00  state  Deboarding | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingStarted
+  3473.00  next   DeboardingComplete in 3:45
+  3481.00  event  DeboardingStarted played: DeboardingStarted @z-1/l43200
+  3481.00  state  Deboarding | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  3481.00  next   DeboardingComplete in 3:37
+  3698.00  out    music off
+  3698.00  out    play DeboardingComplete
+  3698.00  event  DeboardingComplete playing: DeboardingComplete @z-1/l43200
+  3698.00  state  Deboarding complete | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DeboardingComplete
+  3698.00  next   -
+  3706.00  event  DeboardingComplete played: DeboardingComplete @z-1/l43200
+  3706.00  state  Deboarding complete | Done | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  3706.00  next   -
+  3706.25  note   flight complete: a new SimBrief OFP from this airport starts the next flight (Turnaround is off)
+  3706.25  state  Flight complete | Done | pack locked | took off | flight complete | boarding -1.00..-1.00 | attempt 1 | now -
+  3706.25  next   Next flight with a new SimBrief OFP from this airport (or switch on Settings > Announcements > Turnaround)
+  4513.00  note   new SimBrief OFP for this airport: the next flight begins
+  4513.00  state  At the gate | Done | boarding -1.00..-1.00 | attempt 1 | now -
+  4513.00  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+  4521.00  note   boarding started (NO SMOKING flicked twice), loaded in 28:17
+  4521.00  out    music on
+  4521.00  state  Boarding | Done | boarding 4521.00..6218.35 | attempt 1 | now -
+  4521.00  next   BoardingWelcome in 0:38 | BoardingComplete, doors close in 28:17 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
 --- log ---
-INFO  purser: boarding started (doors open), complete in 22:37
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
@@ -190,7 +191,7 @@ INFO  purser: the aircraft is moving: the safety briefing follows in about 22 s
 INFO  purser: ArmDoors playing: ArmDoors
 INFO  purser: PreSafetyBriefing playing: PreSafetyBriefing
 INFO  purser: SafetyBriefing playing: SafetyBriefing
-INFO  purser: taxiing (a cabin call is now the line-up signal)
+INFO  purser: taxiing (a NO SMOKING flick is now the line-up signal)
 INFO  purser: CabinSecured (takeoff) queued: cabin calling: pull CAB on the ACP
 INFO  purser: line-up signal (landing lights ON)
 INFO  purser: CrewTakeSeats (takeoff) playing: CrewTakeSeats(takeoff)
@@ -210,4 +211,5 @@ INFO  purser: DeboardingStarted playing: DeboardingStarted
 INFO  purser: DeboardingComplete playing: DeboardingComplete
 INFO  purser: flight complete: a new SimBrief OFP from this airport starts the next flight (Turnaround is off)
 INFO  purser: new SimBrief OFP for this airport: the next flight begins
-INFO  purser: boarding started (doors open), complete in 28:17
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 28:17

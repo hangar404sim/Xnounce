@@ -1,0 +1,74 @@
+# loading estimate: loaded late, boarding is delayed; DepartureDelayed once at the ETD + 10 min, when the pack has it (D-19, D-35)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    18.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37, delayed 28 min
+    18.50  out    music on
+    18.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    18.50  next   BoardingWelcome in 0:39 | DepartureDelayed in 14:41 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    58.50  out    play BoardingWelcome
+    58.50  event  BoardingWelcome playing: BoardingWelcome @z43258/l43200
+    58.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+    58.50  next   BoardingWelcome in 5:07 | DepartureDelayed in 14:01 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    66.50  event  BoardingWelcome played: BoardingWelcome @z43258/l43200
+    66.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    66.50  next   BoardingWelcome in 4:59 | DepartureDelayed in 13:53 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   365.75  out    play BoardingWelcome
+   365.75  event  BoardingWelcome playing: BoardingWelcome @z43566/l43200
+   365.75  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   365.75  next   BoardingWelcome in 4:23 | DepartureDelayed in 8:54 | BoardingComplete, doors close in 16:50 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   373.75  event  BoardingWelcome played: BoardingWelcome @z43566/l43200
+   373.75  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   373.75  next   BoardingWelcome in 4:15 | DepartureDelayed in 8:46 | BoardingComplete, doors close in 16:42 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   629.00  out    play BoardingWelcome
+   629.00  event  BoardingWelcome playing: BoardingWelcome @z43829/l43200
+   629.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   629.00  next   BoardingWelcome in 3:46 | DepartureDelayed in 4:31 | BoardingComplete, doors close in 12:27 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   637.00  event  BoardingWelcome played: BoardingWelcome @z43829/l43200
+   637.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   637.00  next   BoardingWelcome in 3:38 | DepartureDelayed in 4:23 | BoardingComplete, doors close in 12:19 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   856.00  out    play BoardingWelcome
+   856.00  event  BoardingWelcome playing: BoardingWelcome @z44056/l43200
+   856.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   856.00  next   DepartureDelayed in 0:44 | BoardingWelcome in 2:23 | BoardingComplete, doors close in 8:40 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   864.00  event  BoardingWelcome played: BoardingWelcome @z44056/l43200
+   864.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   864.00  next   DepartureDelayed in 0:36 | BoardingWelcome in 2:15 | BoardingComplete, doors close in 8:32 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   900.00  out    play DepartureDelayed
+   900.00  event  DepartureDelayed playing: DepartureDelayed @z44100/l43200
+   900.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now DepartureDelayed
+   900.00  next   BoardingWelcome in 1:39 | BoardingComplete, doors close in 7:56 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   908.00  event  DepartureDelayed played: DepartureDelayed @z44100/l43200
+   908.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   908.00  next   BoardingWelcome in 1:31 | BoardingComplete, doors close in 7:48 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1000.00  out    play BoardingWelcome
+  1000.00  event  BoardingWelcome playing: BoardingWelcome @z44200/l43200
+  1000.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+  1000.00  next   BoardingWelcome in 3:50 | BoardingComplete, doors close in 6:16 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1008.00  event  BoardingWelcome played: BoardingWelcome @z44200/l43200
+  1008.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+  1008.00  next   BoardingWelcome in 3:42 | BoardingComplete, doors close in 6:08 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1230.25  out    play BoardingWelcome
+  1230.25  event  BoardingWelcome playing: BoardingWelcome @z44430/l43200
+  1230.25  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+  1230.25  next   BoardingComplete, doors close in 2:25 | BoardingWelcome in 3:20 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1238.25  event  BoardingWelcome played: BoardingWelcome @z44430/l43200
+  1238.25  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+  1238.25  next   BoardingComplete, doors close in 2:17 | BoardingWelcome in 3:12 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1376.25  note   boarding complete (everyone is aboard)
+  1376.25  out    music off
+  1376.25  out    play BoardingComplete
+  1376.25  event  BoardingComplete playing: BoardingComplete @z44576/l43200
+  1376.25  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+  1376.25  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37, delayed 28 min
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: DepartureDelayed playing: DepartureDelayed
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: boarding complete (everyone is aboard)
+INFO  purser: BoardingComplete playing: BoardingComplete

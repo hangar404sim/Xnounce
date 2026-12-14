@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/settings.h`; the interface is documented there.
 #include "core/settings.h"
 
 #include <algorithm>
@@ -7,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "core/announcement.h"
 #include "core/strings.h"
 
 namespace xn {
@@ -15,10 +14,6 @@ bool Settings::eventEnabled(std::string_view type) const {
   for (const auto& e : disabledEvents)
     if (iequals(e, type)) return false;
   return true;
-}
-
-BoardingStart Settings::boarding() const {
-  return static_cast<BoardingStart>(std::clamp(boardingStart, 0, 2));
 }
 
 namespace setting {
@@ -85,13 +80,18 @@ SettingDef choice(const char* sec, const char* key, const char* label,
 
 namespace {
 
-/// The shared settings in the order they are written to a new ini file and
-/// shown on their page.
+// Shared settings in the order written to a new ini file and shown on each
+// page.
 std::vector<SettingDef> buildDefs(Settings& s) {
   using namespace setting;
   return {
       integer("general", "settings_version", "", "", &s.settingsVersion, 0, 0,
               true),
+      flag("general", "reset", "Reset to defaults",
+           "Set to yes by hand while X-Plane is closed: the next start puts "
+           "every setting back to its default (except the window's place, "
+           "tab, theme and text size) and sets this back to no.",
+           &s.resetRequested, true),
       flag("general", "enabled", "Announcements enabled",
            "Master switch for automatic announcements.", &s.enabled),
       number("general", "master_volume", "Master volume",
@@ -153,17 +153,15 @@ std::vector<SettingDef> buildDefs(Settings& s) {
           "sounds loaded after the change.",
           &s.muffleCutoffHz, 200, 4000),
       flag("hearing", "use_toliss_door_blend", "Door leak from ToLiss",
-           "Use ToLiss's own cockpit-door sound blend for the door leak when "
-           "the "
-           "aircraft provides it (otherwise the door "
-           "angle).",
+           "Use ToLiss's own cockpit-door sound blend for the door leak "
+           "(otherwise the door angle). ToLiss only.",
            &s.useAircraftDoorBlend),
-      flag(
-          "hearing", "follow_toliss_volume", "Follow ToLiss volume",
-          "When ToLiss's ISCS 'Ovrd XP Int/Ext Vol' is on, scale every cabin "
-          "sound by ToLiss's internal volume. Needs "
-          "the override dataref (Settings > ToLiss > Volume override dataref).",
-          &s.followAircraftVolume),
+      flag("hearing", "follow_toliss_volume", "Follow ToLiss volume",
+           "When ToLiss's ISCS 'Ovrd XP Int/Ext Vol' is on, scale every cabin "
+           "sound by ToLiss's internal volume. Needs "
+           "the override dataref (Settings > ToLiss > Volume override "
+           "dataref). ToLiss only.",
+           &s.followAircraftVolume),
       choice("hearing", "pa_system", "PA system",
              "How the cabin loudspeakers sound. Modern plays the recordings "
              "as they are. Worn and Old add a small speaker's tinny sound, "
@@ -173,17 +171,23 @@ std::vector<SettingDef> buildDefs(Settings& s) {
              "change.",
              &s.paPreset, {"modern", "worn", "old", "random"},
              {"Modern", "Worn", "Old", "Random per airframe"}),
+      number("hearing", "pa_wear", "PA wear",
+             "How worn the Worn and Old PA systems sound: 0 % is a clean "
+             "(Modern) PA, 100 % the most worn. Applies to sounds loaded "
+             "after the change.",
+             &s.paWear, 0, 1),
       flag("hearing", "pa_cutout", "Cut out on power transfer",
            "The PA and the music go silent for one to two seconds when the "
            "aircraft's AC power moves to another source (ground power, APU, "
            "engine generators) or is lost for a moment, as on the real "
            "aircraft.",
            &s.paCutout),
-      flag("hearing", "loudness", "Even loudness",
-           "Brings every announcement to the same loudness, and the boarding "
-           "music to its own, so a pack's quiet recordings are not lost. "
-           "Applies to sounds loaded after the change.",
-           &s.loudness),
+      flag("hearing", "boost_quiet", "Boost quiet audio",
+           "Raises announcements that were recorded quieter than the others "
+           "(and quiet boarding music), so a pack's quiet recordings are not "
+           "lost. Louder recordings are never lowered. Off: every recording "
+           "plays at its own level. Applies to sounds loaded after the change.",
+           &s.boostQuiet),
       flag("hearing", "cabin_acoustics", "Cabin acoustics",
            "The PA sounds like a cabin's ceiling speakers rather than a small "
            "speaker at the ear: some body, the reflections of speakers spread "
@@ -206,27 +210,17 @@ std::vector<SettingDef> buildDefs(Settings& s) {
           "headset (default), 7 = interior.",
           &s.interphoneBus, 0, 10),
 
-      choice("cabin", "boarding_start", "Boarding starts",
-             "SimBrief schedule: at the ETD of the simbrief_hub plan minus the "
-             "lead "
-             "time (Boarding section); after a late "
-             "load or without a valid plan, when a door has been open at the "
-             "gate. "
-             "Doors open: when a passenger door has "
-             "been open at the gate. Cabin call only: when you press FWD, AFT, "
-             "ALL... on the overhead CALLS panel. A cabin "
-             "call at the gate always starts boarding.",
-             &s.boardingStart, {"schedule", "doors", "call"},
-             {"SimBrief schedule", "Doors open", "Cabin call only"}),
-      number("cabin", "expedite_s", "Cabin call expedites check to (s)",
-             "A cabin call after ArmDoors or after the descent starts, or an "
-             "early "
-             "line-up or seats-for-landing signal, "
-             "shortens the cabin safety check to this (Fenix).",
+      number("cabin", "expedite_s", "Quick cabin check (s)",
+             "A NO SMOKING flick after ArmDoors, a cabin call after the "
+             "descent starts, or an early line-up or seats-for-landing "
+             "signal shortens the cabin safety check to this (Fenix).",
              &s.expediteSeconds, 0, 120),
-      number("cabin", "boarding_expedite_s", "Cabin call ends boarding in (s)",
-             "A cabin call during boarding completes it this soon.",
-             &s.boardingExpediteS, 0, 600),
+      flag("cabin", "preboard_music", "Music before boarding",
+           "Plays the boarding music while the cabin is prepared, before "
+           "boarding starts: from when the 737 EFB's Airside Services starts, "
+           "otherwise once there is AC power with a door open at the gate. "
+           "It plays on into boarding.",
+           &s.preboardMusic),
       flag(
           "cabin", "turnaround", "Turnaround",
           "On: after deboarding the purser prepares the next leg at this gate. "
@@ -235,8 +229,6 @@ std::vector<SettingDef> buildDefs(Settings& s) {
           "or "
           "an aircraft reload starts the next one.",
           &s.turnaround),
-      number("boarding", "jitter_s", "Lead time jitter (s)",
-             "Random +/- added once per flight.", &s.leadJitterS, 0, 600),
       number("boarding", "ofp_origin_nm", "OFP origin distance (NM)",
              "A SimBrief plan is used only when its origin airport is this "
              "close to "
@@ -254,18 +246,17 @@ std::vector<SettingDef> buildDefs(Settings& s) {
              "origin (a rejected takeoff, or a return to the stand) only after "
              "this long on the ground near it below 30 kt.",
              &s.ofpBackAtOriginS, 0, 600),
-      number("boarding", "end_before_etd_s", "Boarding complete before ETD (s)",
-             "With a SimBrief plan, boarding aims to complete this long before "
-             "the "
-             "ETD (shortened when the ETD is close).",
+      number("boarding", "end_before_etd_s", "Doors close before ETD (s)",
+             "With a SimBrief plan, the doors close (BoardingComplete) this "
+             "long before the ETD at the earliest. When everyone is aboard "
+             "sooner, the cabin waits with the music; when loading takes "
+             "longer, it is a delay.",
              &s.endBeforeEtdS, 0, 3600),
-      number(
-          "boarding", "max_wait_min",
-          "Longest wait for the boarding time (min)",
-          "A SimBrief boarding time further ahead than this means the X-Plane "
-          "clock isn't set to the flight's time: "
-          "the doors rule is used instead.",
-          &s.maxWaitMin, 5, 720),
+      number("boarding", "max_wait_min", "Clock check (min)",
+             "A SimBrief ETD further than this from the X-Plane clock means "
+             "the clock isn't set to the flight's time: the plan still picks "
+             "the Airline Pack but doesn't time the doors.",
+             &s.maxWaitMin, 30, 720),
 
       text("tags", "satcom_tags", "SatCom custom tags",
            "Custom tags switched on when the ToLiss SatCom antenna is fitted "
@@ -283,24 +274,34 @@ std::vector<SettingDef> buildDefs(Settings& s) {
              "Shortest gap between boarding welcomes.", &s.welcomeMin, 30, 900),
       number("timing", "welcome_max_s", "Welcome interval max (s)",
              "Longest gap between boarding welcomes.", &s.welcomeMax, 30, 1200),
-      number(
-          "timing", "boarding_door_settle_s", "Boarding start delay (s)",
-          "Doors rule: boarding starts once there has been AC power this long "
-          "with a door open (or opened earlier at "
-          "this gate).",
-          &s.boardingDoorSettle, 0, 120),
-      number(
-          "timing", "boarding_base_s", "Boarding base time (s)",
-          "Boarding takes this plus the per-passenger time, times the aircraft "
-          "type factor (+/- 15 %).",
-          &s.boardingBaseS, 0, 3600),
+      number("timing", "boarding_base_s", "Boarding base time (s)",
+             "Boarding the passengers takes this plus the per-passenger time, "
+             "times the aircraft type factor (+/- 15 %).",
+             &s.boardingBaseS, 0, 3600),
       number("timing", "boarding_per_pax_s", "Boarding per passenger (s)",
              "Boarding time per passenger.", &s.boardingPerPaxS, 0, 60),
-      number(
-          "timing", "boarding_min_s", "Shortest boarding (s)",
-          "Boarding never takes less than this, even when the SimBrief ETD is "
-          "close or has passed.",
-          &s.boardingMinS, 30, 3600),
+      number("timing", "refuel_truck_kgs", "Refuelling rate (kg/s)",
+             "The fuel still to load (SimBrief ramp fuel minus the fuel on "
+             "board) comes at this rate; boarding can't end before it is in.",
+             &s.refuelTruckKgs, 1, 100),
+      number("timing", "cargo_rate_kgs", "Cargo loading rate (kg/s)",
+             "The cargo (the aircraft's, else the SimBrief freight) is loaded "
+             "at this rate; boarding can't end before it is in.",
+             &s.cargoRateKgs, 0.5f, 50),
+      number("timing", "boarding_min_s", "Shortest boarding (s)",
+             "Loading never takes less than this.", &s.boardingMinS, 30, 3600),
+      number("timing", "boarding_prep_s", "Cabin preparation (s)",
+             "Cleaning and catering before boarding, times the aircraft type "
+             "factor. Counts only in the 'Start boarding by' time.",
+             &s.boardingPrepS, 0, 3600),
+      number("timing", "ns_double_flick_s", "NO SMOKING twice within (s)",
+             "At the gate, NO SMOKING flicked twice within this time (with AC "
+             "power) starts boarding.",
+             &s.nsDoubleFlickS, 5, 120),
+      number("timing", "delay_call_after_s", "Departure delayed call after (s)",
+             "While still boarding this long after the ETD, the pack's "
+             "DepartureDelayed plays once.",
+             &s.delayCallAfterS, 0, 3600),
       number("timing", "arm_doors_wait_s", "Arm doors wait (s)",
              "How long ArmDoors waits for open doors to close.",
              &s.armDoorsWait, 0, 600),
@@ -319,8 +320,9 @@ std::vector<SettingDef> buildDefs(Settings& s) {
              &s.preSafetyAfterMoveMax, 0, 600),
       number("timing", "ns_flick_max_s", "NO SMOKING flick (s)",
              "NO SMOKING switched off and on again within this time is the "
-             "pilots' "
-             "signal to the cabin.",
+             "pilots' signal to the cabin: after ArmDoors a quick cabin check, "
+             "taxiing the line-up, in the climb AfterTakeoff, in the cruise "
+             "the top of descent, in the descent seats for landing.",
              &s.nsFlickMaxS, 1, 60),
       number("timing", "chain_gap_s", "Gap between calls (s)",
              "Pause between announcements that follow each other.", &s.chainGap,
@@ -366,12 +368,10 @@ std::vector<SettingDef> buildDefs(Settings& s) {
              "Deboarding time per passenger.", &s.deboardPerPax, 0, 10),
       number("timing", "deboard_min_s", "Deboarding minimum (s)",
              "Shortest deboarding.", &s.deboardMin, 0, 1800),
-      number("timing", "turnaround_gap_s", "Turnaround gap (s)",
-             "After deboarding, the next boarding starts this long later (if a "
-             "door "
-             "has been open since), or when a door "
-             "closes and opens again.",
-             &s.turnaroundGap, 0, 3600),
+      number("timing", "turbulence_cooldown_s", "Turbulence call every (s)",
+             "A cabin call in the climb or cruise plays Turbulence at most "
+             "once per this time.",
+             &s.turbulenceCooldownS, 10, 1800),
       number("timing", "seatbelt_debounce_s", "Seatbelt sign debounce (s)",
              "The sign must hold its new state this long.", &s.seatbeltDebounce,
              0, 60),
@@ -415,8 +415,8 @@ std::vector<SettingDef> buildDefs(Settings& s) {
   };
 }
 
-/// The Settings page of a shared setting. Pages mostly follow the ini
-/// sections; the exceptions are listed here (docs/ARCHITECTURE.md § 7).
+// Maps a shared setting to its Settings tab page; pages mostly follow ini
+// sections, with exceptions listed below (docs/ARCHITECTURE.md § 7).
 SettingPage pageFor(std::string_view sec, std::string_view key) {
   if (sec == "general") {
     if (key == "enabled") return SettingPage::Announcements;
@@ -428,15 +428,16 @@ SettingPage pageFor(std::string_view sec, std::string_view key) {
                                                       : SettingPage::Sound;
   if (sec == "cabin") {
     if (key == "expedite_s") return SettingPage::Timing;
-    if (key == "boarding_expedite_s") return SettingPage::Boarding;
+    if (key == "preboard_music") return SettingPage::Boarding;
     return SettingPage::Announcements;
   }
   if (sec == "boarding") return SettingPage::Boarding;
   if (sec == "tags") return SettingPage::Announcements;
   if (sec == "timing") {
-    for (const char* k :
-         {"welcome_min_s", "welcome_max_s", "boarding_door_settle_s",
-          "boarding_base_s", "boarding_per_pax_s", "boarding_min_s"})
+    for (const char* k : {"welcome_min_s", "welcome_max_s", "boarding_base_s",
+                          "boarding_per_pax_s", "refuel_truck_kgs",
+                          "cargo_rate_kgs", "boarding_min_s", "boarding_prep_s",
+                          "ns_double_flick_s", "delay_call_after_s"})
       if (key == k) return SettingPage::Boarding;
     return SettingPage::Timing;
   }
@@ -463,7 +464,21 @@ const char* settingPageName(SettingPage p) {
 
 std::vector<SettingDef> coreSettingDefs(Settings& s) {
   std::vector<SettingDef> v = buildDefs(s);
-  for (SettingDef& d : v) d.page = pageFor(d.section, d.key);
+  for (SettingDef& d : v) {
+    d.page = pageFor(d.section, d.key);
+    // The volumes with a Test button (docs/ARCHITECTURE.md § 7).
+    const std::string_view k = d.key;
+    if (k == "pa_volume") d.test = static_cast<int>(TestSound::Pa);
+    if (k == "music_volume") d.test = static_cast<int>(TestSound::Music);
+    if (k == "interphone_volume")
+      d.test = static_cast<int>(TestSound::Interphone);
+    if (k == "chime_volume") d.test = static_cast<int>(TestSound::Chime);
+    // Only the ToLiss gives a door sound blend and an interior volume: these
+    // two show on the Sound page while a ToLiss is loaded (or none is), not
+    // on a 737, where they would do nothing.
+    if (k == "use_toliss_door_blend" || k == "follow_toliss_volume")
+      d.group = "toliss";
+  }
   return v;
 }
 
@@ -511,37 +526,30 @@ void loadSettingDefs(const Ini& ini, const std::vector<SettingDef>& defs) {
   }
 }
 
-void storeSettingDefs(const std::vector<SettingDef>& defs, Ini& ini) {
-  for (const SettingDef& d : defs) {
-    switch (d.type) {
-      case SettingType::Bool:
-        ini.set(d.section, d.key, *d.b ? "yes" : "no");
-        break;
-      case SettingType::Int:
-        if (!d.choices.empty())
-          ini.set(d.section, d.key,
-                  d.choices[static_cast<size_t>(std::clamp<int>(
-                      *d.i, 0, static_cast<int>(d.choices.size()) - 1))]);
-        else
-          ini.set(d.section, d.key, std::to_string(*d.i));
-        break;
-      case SettingType::Float:
-        ini.set(d.section, d.key, formatFloat(*d.f));
-        break;
-      case SettingType::String:
-        ini.set(d.section, d.key, *d.s);
-        break;
-    }
+std::string formatSettingValue(const SettingDef& d) {
+  switch (d.type) {
+    case SettingType::Bool:
+      return *d.b ? "yes" : "no";
+    case SettingType::Int:
+      if (!d.choices.empty())
+        return d.choices[static_cast<size_t>(
+            std::clamp<int>(*d.i, 0, static_cast<int>(d.choices.size()) - 1))];
+      return std::to_string(*d.i);
+    case SettingType::Float:
+      return formatFloat(*d.f);
+    case SettingType::String:
+      return *d.s;
   }
+  return {};
+}
+
+void storeSettingDefs(const std::vector<SettingDef>& defs, Ini& ini) {
+  for (const SettingDef& d : defs)
+    ini.set(d.section, d.key, formatSettingValue(d));
 }
 
 void loadSettings(const Ini& ini, Settings& s) {
   loadSettingDefs(ini, coreSettingDefs(s));
-  // 0.1.x had a yes/no key instead of the boarding start mode.
-  if (!ini.get("cabin", "boarding_start"))
-    if (const std::string* v = ini.get("cabin", "boarding_on_call"))
-      s.boardingStart = static_cast<int>(
-          parseBool(*v, true) ? BoardingStart::Schedule : BoardingStart::Doors);
   if (const std::string* v = ini.get("events", "disabled")) {
     s.disabledEvents.clear();
     for (auto& e : splitList(*v)) s.disabledEvents.insert(e);
@@ -572,8 +580,41 @@ std::vector<std::string> migrateSettings(const Ini& ini, Settings& s) {
           "(through the closed door, muffled)");
     }
   }
+  if (settingsVersionOf(ini) < 3) {
+    // 1.0.0-rc.5: the clock check became a window around the ETD.
+    if (const std::string* v = ini.get("boarding", "max_wait_min");
+        v && std::fabs(std::strtod(v->c_str(), nullptr) - 60) < 1e-6) {
+      s.maxWaitMin = 180;
+      notes.emplace_back(
+          "[boarding] max_wait_min 60 (the old default) -> 180 (the clock "
+          "check around the ETD)");
+    }
+    // Even loudness levelled every pack up and down; Boost quiet audio only
+    // raises, and is off unless chosen.
+    if (ini.get("hearing", "loudness"))
+      notes.emplace_back(
+          "[hearing] loudness (Even loudness) is now boost_quiet (Boost quiet "
+          "audio), off: packs play at their own level");
+    if (ini.get("cabin", "boarding_start"))
+      notes.emplace_back(
+          "[cabin] boarding_start removed: boarding starts on the turnaround "
+          "service, a payload change or NO SMOKING flicked twice");
+  }
   s.settingsVersion = kSettingsVersion;
   return notes;
+}
+
+std::vector<std::pair<std::string, std::string>> removedSettingKeys() {
+  return {
+      {"cabin", "boarding_start"},
+      {"cabin", "boarding_on_call"},
+      {"cabin", "boarding_expedite_s"},
+      {"timing", "boarding_door_settle_s"},
+      {"timing", "boarding_closed_hold_s"},
+      {"timing", "turnaround_gap_s"},
+      {"boarding", "jitter_s"},
+      {"hearing", "loudness"},
+  };
 }
 
 void storeSettings(const Settings& s, Ini& ini) {
@@ -585,6 +626,177 @@ void storeSettings(const Settings& s, Ini& ini) {
           join(std::vector<std::string>(s.disabledEvents.begin(),
                                         s.disabledEvents.end()),
                ","));
+}
+
+namespace {
+
+// Appends `text` as "# "-prefixed lines wrapped to at most 100 columns.
+void commentWrapped(std::string& out, const std::string& text) {
+  constexpr size_t kWidth = 98;  // 100 minus "# " prefix
+  std::string line;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find(' ', pos);
+    if (end == std::string::npos) end = text.size();
+    const std::string word = text.substr(pos, end - pos);
+    pos = end + 1;
+    if (word.empty()) continue;
+    if (!line.empty() && line.size() + 1 + word.size() > kWidth) {
+      out += "# " + line + "\n";
+      line.clear();
+    }
+    if (!line.empty()) line += ' ';
+    line += word;
+  }
+  if (!line.empty()) out += "# " + line + "\n";
+}
+
+// Returns "Values: yes | no", "Values: ...", "Range: lo to hi", or empty.
+std::string valuesText(const SettingDef& d) {
+  if (d.type == SettingType::Bool) return "Values: yes | no";
+  if (!d.choices.empty()) {
+    std::string v = "Values: ";
+    for (size_t k = 0; k < d.choices.size(); ++k)
+      v += (k ? " | " : "") + std::string(d.choices[k]);
+    return v;
+  }
+  if ((d.type == SettingType::Int || d.type == SettingType::Float) &&
+      d.max > d.min)
+    return "Range: " + formatFloat(d.min) + " to " + formatFloat(d.max);
+  return {};
+}
+
+void banner(std::string& out, const std::string& title) {
+  out += "\n# ===== " + title + " =====\n";
+}
+
+}  // namespace
+
+std::string writeDocumentedIni(const std::vector<SettingDef>& defs,
+                               const std::vector<SettingDef>& defaults,
+                               const Ini& ini) {
+  std::string out =
+      "# Xnounce settings\n"
+      "#\n"
+      "# Xnounce reads this file once when X-Plane starts, and writes it again "
+      "whenever a setting\n"
+      "# changes in the Xnounce window. You can edit it in a text editor while "
+      "X-Plane is closed.\n"
+      "# Each setting has a comment above it: what it does, its values or "
+      "range, and its default.\n"
+      "# To go back to the defaults, set reset = yes under [general] below; "
+      "the next start resets\n"
+      "# every setting except the window's place, tab, theme and text size. "
+      "Keys this version\n"
+      "# doesn't use are kept at the end.\n";
+  std::string section;  // the section of the last key written
+  auto defaultOf = [&](size_t k) -> const SettingDef* {
+    const SettingDef& d = defs[k];
+    if (k < defaults.size() &&
+        std::string_view(defaults[k].section) == d.section &&
+        std::string_view(defaults[k].key) == d.key)
+      return &defaults[k];
+    for (const SettingDef& x : defaults)
+      if (std::string_view(x.section) == d.section &&
+          std::string_view(x.key) == d.key)
+        return &x;
+    return nullptr;
+  };
+  auto key = [&](size_t k, bool documented) {
+    const SettingDef& d = defs[k];
+    if (section != d.section) {
+      section = d.section;
+      out += "[" + section + "]\n";
+    }
+    if (documented) {
+      if (*d.label)
+        commentWrapped(out, std::string(d.label) +
+                                (*d.help ? std::string(": ") + d.help : ""));
+      std::string tail = valuesText(d);
+      if (const SettingDef* def = defaultOf(k)) {
+        const std::string v = formatSettingValue(*def);
+        tail += (tail.empty() ? "" : ". ") + std::string("Default: ") +
+                (v.empty() ? "(empty)" : v);
+      }
+      if (!tail.empty()) out += "# " + tail + "\n";
+    }
+    out += std::string(d.key) + " = " + formatSettingValue(d) + "\n";
+    if (documented) out += "\n";
+  };
+
+  // The file's own switch first, where it is easy to find.
+  banner(out, "This file");
+  section.clear();
+  for (size_t k = 0; k < defs.size(); ++k)
+    if (defs[k].hidden && *defs[k].label) key(k, true);
+
+  // Emit the Settings pages in UI order.
+  for (int p = 0; p < kSettingPageCount; ++p) {
+    const SettingPage page = static_cast<SettingPage>(p);
+    std::string group =
+        "\x01";  // Sentinel distinct from any groupName, including "".
+    bool any = false;
+    for (size_t k = 0; k < defs.size(); ++k) {
+      const SettingDef& d = defs[k];
+      if (d.hidden || d.page != page) continue;
+      if (!any) {
+        banner(out, std::string(settingPageName(page)) + " page");
+        section.clear();
+        any = true;
+      }
+      if (page == SettingPage::Aircraft && group != d.groupName) {
+        group = d.groupName;
+        out += "# ----- " + group + " -----\n";
+        section.clear();
+      }
+      key(k, true);
+    }
+  }
+
+  banner(out, "Announcements switched off");
+  out += "[events]\n";
+  std::string names;
+  for (int k = 0; k < kAnnTypeCount; ++k)
+    names +=
+        (k ? ", " : "") + std::string(annTypeName(static_cast<AnnType>(k)));
+  commentWrapped(out,
+                 "Announcements Xnounce never plays, by their Fenix names, "
+                 "separated by commas (Settings > Announcements). The names: " +
+                     names + ".");
+  const std::string* disabled = ini.get("events", "disabled");
+  out += "disabled = " + (disabled ? *disabled : std::string()) + "\n";
+  section = "events";
+
+  banner(out,
+         "Kept by Xnounce (the window's place and tab, the file's version)");
+  section.clear();
+  for (size_t k = 0; k < defs.size(); ++k)
+    if (defs[k].hidden && !*defs[k].label) key(k, false);
+
+  // Preserve unknown keys from other versions or manual edits.
+  auto known = [&](std::string_view sec, std::string_view k) {
+    if (iequals(sec, "events") && iequals(k, "disabled")) return true;
+    for (const SettingDef& d : defs)
+      if (iequals(d.section, sec) && iequals(d.key, k)) return true;
+    return false;
+  };
+  bool otherBanner = false;
+  for (const auto& [name, sect] : ini.sections()) {
+    bool head = false;
+    for (const auto& [k, v] : sect) {
+      if (known(name, k)) continue;
+      if (!otherBanner) {
+        banner(out, "Other keys (not used by this version, kept)");
+        otherBanner = true;
+      }
+      if (!head) {
+        out += "[" + name + "]\n";
+        head = true;
+      }
+      out += k + " = " + v + "\n";
+    }
+  }
+  return out;
 }
 
 }  // namespace xn

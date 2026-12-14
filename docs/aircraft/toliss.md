@@ -6,15 +6,17 @@ the ToLiss has, and every dataref and command with its encoding and whether that
 simulator. The code is in `src/aircraft/toliss/`.
 
 ## 1. Models
-| ToLiss model | Status | Type tags (most specific last) | Type factor | Boarding lead (empty → full cabin) | Default seats |
-|---|---|---|---|---|---|
-| A319 | supported | A319 | 0.9 | 30–34 min | 144 |
-| A320 CEO / NEO | supported | A320 / A320, A20N | 1.0 | 30–37 min | 180 |
-| A321 CEO / NEO (incl. LR, XLR) | supported | A321 / A321, A21N | 1.25 | 34–40 min | 220 |
-| A330-900 | recognised, dormant | A330, A339 | 1.6 | as the A320 | as the A320 |
-| A340-600 | recognised, dormant | A340, A346 | 1.8 | as the A320 | as the A320 |
+| ToLiss model | Status | Type tags (most specific last) | Type factor |
+|---|---|---|---|
+| A319 | supported | A319 | 0.9 |
+| A320 CEO / NEO | supported | A320 / A320, A20N | 1.0 |
+| A321 CEO / NEO (incl. LR, XLR) | supported | A321 / A321, A21N | 1.25 |
+| A330-900 | recognised, dormant | A330, A339 | 1.6 |
+| A340-600 | recognised, dormant | A340, A346 | 1.8 |
 
-The lead times and seats are settings (`[boarding] a319_min` … `a321_seats`, Settings → Boarding). NEO or CEO comes
+The type factor scales the loading estimate and the cabin checks (VP_SPEC § 4.1, § 4.1b). 1.0.0-rc.5 removed the
+per-model boarding lead times and seats (`[boarding] a319_min` … `a321_seats`): boarding starts on a trigger now
+(VP_SPEC § 4.1a). NEO or CEO comes
 from the ICAO designator X-Plane reports (ToLiss changes it with the engine option, A321 ↔ A21N, so it is read again
 every few seconds), then `eng_type` in the livery's `livery.tlscfg`, then the engine code in square brackets at the
 start of the livery folder name (`[LEAST]`, `[CFMST]`; PW and LEA are NEO, CFM and IAE are CEO).
@@ -43,6 +45,7 @@ How each signal of the snapshot comes from ToLiss. Encodings and their verificat
 | Gear lever | `AirbusFBW/GearLever`, 1 down |
 | Doors, slides | `AirbusFBW/PaxDoorArray` (index 0 is L1), `AirbusFBW/SlideArmedArray` |
 | Passengers | `AirbusFBW/NoPax` |
+| Payload, cargo | payload = `AirbusFBW/NoPax` + `AirbusFBW/FwdCargo` + `AirbusFBW/AftCargo`; cargo = the two cargo values (kg, **assumed**). The ISCS applies a new load at once ("Apply These Load Settings", Simulation Manual § 3.5.1), which is the boarding trigger (VP_SPEC § 4.1a). ToLiss simulates no boarding flow |
 | AC power | `AirbusFBW/ACBusVoltages`, any bus above 90 V |
 | PA and interphone reception | `AirbusFBW/ACP{1,2,3}KnobPush` entry `[toliss] acp_pa_index` (15) for PA and `acp_cab_index` (6) for CAB; the volume is the knob's rotation, `ckpt/oh/pa/N/anim` and `ckpt/oh/cab/N/anim` (0–270°) on the A319/A320/A321, else `AirbusFBW/ACPNRotaryPositions` at the same index (0–1). The loudest ACP with the channel on counts |
 | Cockpit door | `ckpt/door` or `AirbusFBW/CockpitDoorAngle`, 0–80° |
@@ -57,7 +60,7 @@ The cockpit's words in the purser's messages: "FMGS", "pull CAB on the ACP", "CA
 AFT, ALL...", "thrust levers at FLX/TOGA", "ECAM flight phase T.O. power".
 
 ## 4. Settings
-The `[toliss]` section of `Xnounce.ini` (Settings → ToLiss) and the ToLiss rows of `[boarding]`:
+The `[toliss]` section of `Xnounce.ini` (Settings → ToLiss):
 
 | Key | Default | What |
 |---|---|---|
@@ -67,7 +70,6 @@ The `[toliss]` section of `Xnounce.ini` (Settings → ToLiss) and the ToLiss row
 | `landing_light_source` | 0 | which dataref says the landing lights are on (§ 3) |
 | `strobe_switch_index` | 7 | entry of the strobe in `AirbusFBW/OHPLightSwitches` |
 | `volume_override_ref` | empty | dataref of the ISCS "Ovrd XP Int/Ext Vol" switch, once found |
-| `[boarding] a319_min` … `a321_seats` | § 1 | boarding lead and default seats per model |
 
 ## 5. Datarefs
 **How names were found:** from the ToLiss plugin binaries (A320 V1p3, A321 V1p8 (systems "V1.9.1"), A339 V1p2;
@@ -99,6 +101,7 @@ missing dataref disables only its feature, and indices and thresholds are settin
 | ToLiss AUTO door timer | `PaxDoorArray`, `CargoDoorArray` | in AUTO, L1 and the cargo doors open at the gate and close on their own after a set time (Simulation Manual § 3.6.4), sooner with the beacon on | Run1: open at load; cargo 2 closed at 12.5 min, L1 at 13.2 min, cargo 1 at 13.6 min, with no beacon. This is why door events no longer complete boarding (VP_SPEC D-1) |
 | Slides armed | `AirbusFBW/SlideArmedArray` | nonzero = armed | **verified** Run2: entries 0–3 armed one after another over 2 s by ToLiss itself, 9 s after the doors closed (beacon still off); disarmed by ToLiss 5 s after the beacon went off at the stand |
 | Passengers | `AirbusFBW/NoPax` | count | Run0: 121 (plausible; to compare with the ISCS). Run2: 144 for the whole flight, 130 after deboarding at the stand (a new load) |
+| Cargo | `AirbusFBW/FwdCargo`, `AirbusFBW/AftCargo` | kg per hold, as loaded in the ISCS | assumed (listed with `NoPax` and `PaxDistrib` in the shipped `smartcopilot.cfg` `[SLOW]` section; the binary keeps an ISCS and an applied copy of each, and which one the dataref shows is unknown) |
 | Pax oxygen masks | `AirbusFBW/PaxOxyMask` | nonzero = deployed | assumed |
 | Cabin altitude | `AirbusFBW/CabinAlt` | ft (informational) | assumed |
 | AC power | `AirbusFBW/ACBusVoltages` | volts per AC bus; powered if any > 90 V | **verified** Run0: unpowered at load, powered when batteries and external power came on (battery-only not yet seen separately) |
@@ -145,7 +148,7 @@ missing dataref disables only its feature, and indices and thresholds are settin
 ### Observed (pass-through handlers, never run by Xnounce)
 | Command | Meaning | Status |
 |---|---|---|
-| `AirbusFBW/purser/fwd`, `aft` (all models), `all`, `mid`, `exit` (A321, A339) | cabin call buttons on the overhead CALLS panel | **verified** Run2 (A320neo): every click on FWD ran `AirbusFBW/purser/fwd` (five presses logged). The A320neo has only `fwd` and `aft`. ToLiss's command `AirbusFBW/CheckCabin` is described in the binary as "Press any of the purser buttons": the call buttons are what set ToLiss's cabin-checked flag (the T.O. memo's CABIN READY) |
+| `AirbusFBW/purser/fwd`, `aft` (all models), `all`, `mid`, `exit` (A321, A339) | cabin call buttons on the overhead CALLS panel: the pilots' call for the crew's attention (VP_SPEC § 4.3a; it never starts boarding) | **verified** Run2 (A320neo): every click on FWD ran `AirbusFBW/purser/fwd` (five presses logged). The A320neo has only `fwd` and `aft`. ToLiss's command `AirbusFBW/CheckCabin` is described in the binary as "Press any of the purser buttons": the call buttons are what set ToLiss's cabin-checked flag (the T.O. memo's CABIN READY) |
 | `AirbusFBW/purser/mech` (all models) | mechanic call (ignored by the purser) | assumed |
 
 ### Noted for the Virtual Purser stage (not used yet)

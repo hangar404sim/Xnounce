@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_crew.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_crew.h"
 
 namespace xn::zibo737 {
@@ -30,12 +27,12 @@ const DoorInfo kDoors[kDoorCount] = {
      "sim/flight_controls/door_close_10", 15, true},
 };
 
-/// Stowing takes 32 s, 55 s on the battery alone.
+// Stowing takes ~32 s normally and ~55 s on battery alone.
 constexpr double kStairsSettleS = 75;
-/// The light commands act at once.
+// Cabin light commands apply immediately.
 constexpr double kLightSettleS = 3;
 
-/// A position at either end: 0 closed or 1 open.
+// True when a door or airstairs ratio has settled at closed (0) or open (1).
 bool atEnd(float ratio) {
   return ratio >= 0 && (ratio <= 0.001f || ratio >= 0.999f);
 }
@@ -115,14 +112,15 @@ void Crew::doors(const CabinPlan& plan, const CrewReadings& r,
   std::array<int, kDoorCount> want;
   want.fill(kNone);
   int stairsWant = kNone;
-  std::string why;  // why the crew leaves (some of) the doors alone
+  std::string why;  // reason the crew is deferring some or all doors
   if (!on) {
     doorsNote_.clear();
   } else if (r.autoFlight > 0) {
     why = "the doors are left to the aircraft's Airside Services";
   } else if (plan.doors == DoorPlan::Close) {
     for (int k = 0; k < kDoorCount; ++k) {
-      if (r.door[static_cast<size_t>(k)] < 0) continue;  // not on this model
+      if (r.door[static_cast<size_t>(k)] < 0)
+        continue;  // not fitted on this variant
       if (kDoors[k].cargo && r.cargoLoading == 1) {
         why =
             "the cargo doors stay open while the aircraft's cargo-loading "
@@ -131,8 +129,8 @@ void Crew::doors(const CabinPlan& plan, const CrewReadings& r,
       }
       want[static_cast<size_t>(k)] = 0;
     }
-    // The aircraft keeps L1 open over its airstairs: they are stowed first,
-    // and they stay stowed while the doors are closed.
+    // The 737 keeps L1 open while the built-in airstairs are out, so stow the
+    // stairs first and defer closing L1 until airstairs_hide reports stowed.
     if (want[0] == 0 && r.airstairsHidden >= 0) {
       stairsWant = 1;
       if (r.airstairsHidden == 0) want[0] = kNone;
@@ -148,8 +146,8 @@ void Crew::doors(const CabinPlan& plan, const CrewReadings& r,
     if (!why.empty()) out.events.push_back(why);
   }
 
-  // The airstairs first: their command toggles, so it is sent only while the
-  // reading shows them out and not moving.
+  // Airstairs only have a toggle command, so send it only while the stairs
+  // are reported deployed and stationary.
   {
     const bool settled = r.airstairsHidden >= 0 &&
                          (r.airstairRatio < 0 || atEnd(r.airstairRatio));
@@ -256,7 +254,8 @@ void Crew::lights(const CabinPlan& plan, const CrewReadings& r,
       break;
     case ActionTracker::Event::Failed:
       if (want == kSleep && reading == kNight) {
-        // The -900's button gives night only.
+        // On the 737-900, pax_night_sleep only selects Night and never reaches
+        // Sleep; remember this so we stop retrying.
         noSleep_ = true;
         out.events.emplace_back(
             "this cabin has no sleep setting: night instead");
@@ -267,8 +266,8 @@ void Crew::lights(const CabinPlan& plan, const CrewReadings& r,
       }
       break;
     case ActionTracker::Event::UserTook:
-      // Another plugin pressing the same commands looks like the user
-      // (VP_SPEC § 4.7).
+      // Another plugin invoking the same light commands is indistinguishable
+      // from manual user input (docs/VP_SPEC.md § 4.7).
       out.events.emplace_back(
           "cabin lights changed by you or another plugin: left alone until "
           "the next stage");

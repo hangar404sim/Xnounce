@@ -1,0 +1,10 @@
+# loading estimate: refuelling or cargo can take longest
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    18.50  note   boarding started (NO SMOKING flicked twice), loaded in 41:40 (refuelling), doors close in 79:41
+    18.50  out    music on
+    18.50  state  Boarding | PreFlight | boarding 18.50..4800.00 | attempt 1 | now -
+    18.50  next   BoardingWelcome in 0:39 | Everyone aboard in 41:40 | BoardingComplete, doors close in 79:41 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 41:40 (refuelling), doors close in 79:41

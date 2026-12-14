@@ -1,7 +1,7 @@
 /// @file
 /// Everything about Airline Packs between the disk and the player: scanning
 /// the pack folders in the background, the livery's pack configuration,
-/// choosing the active pack and its variant (VP_SPEC § 1.4, § 3.4).
+/// choosing the active pack and its variant (docs/VP_SPEC.md § 1.4, § 3.4).
 ///
 /// It needs no X-Plane: the scan worker only touches the filesystem, and the
 /// plugin tells the service what it needs to know about the flight.
@@ -41,7 +41,7 @@ class PackService {
   /// user's `pack_paths` setting, separated by ';'). A running scan is
   /// stopped first.
   void startScan(const std::string& extraPaths);
-  /// Stops a running scan and waits for the worker.
+  /// Cancels any running scan and blocks until the worker thread exits.
   void stopScan();
   /// Picks up a finished scan: loads the airline table, logs the packs and
   /// installs the new library. `beforeSwap` runs just before the old library
@@ -57,17 +57,17 @@ class PackService {
   const AirlineTable& airlines() const { return airlines_; }
 
   /// Reads the livery's `airlinepack.cfg` and the central `liveries.ini`
-  /// (VP_SPEC § 1.4). `liveryPath` has a trailing separator and is empty for
-  /// the default livery.
+  /// (docs/VP_SPEC.md § 1.4). `liveryPath` has a trailing separator and is
+  /// empty for the default livery.
   void loadLiveryConfig(const std::string& liveryPath,
                         const std::string& liveryName);
   const LiveryConfig& liveryConfig() const { return liveryCfg_; }
   /// The custom tags of this flight: the livery's, plus `satcomTags` when a
-  /// satellite antenna is fitted (VP_SPEC § 3.1, D-5).
+  /// satellite antenna is fitted (docs/VP_SPEC.md § 3.1, D-5).
   std::vector<std::string> customTags(bool satcom,
                                       const std::string& satcomTags) const;
 
-  /// What decides the active pack.
+  /// Inputs for resolving the active Airline Pack.
   struct Request {
     std::string liveryName;
     std::string flightNumber;
@@ -94,13 +94,13 @@ class PackService {
 
   const Resolution& resolution() const { return resolution_; }
   const Pack* pack() const { return resolution_.pack; }
-  /// The session variant in use (VP_SPEC § 3.4, D-27).
+  /// The session variant in use (docs/VP_SPEC.md § 3.4, D-27).
   int variant() const { return variant_; }
-  /// The flight number and callsign the last `resolve` saw, so the caller
-  /// can tell when either changes.
+  /// Flight number seen by the last `resolve()` call, for change detection.
   const std::string& resolvedFlightNumber() const {
     return resolvedFlightNumber_;
   }
+  /// OFP callsign seen by the last `resolve()` call, for change detection.
   const std::string& resolvedCallsign() const { return resolvedCallsign_; }
 
  private:
@@ -130,7 +130,7 @@ class PackService {
 };
 
 /// The announcement types `pack` has no file for, as "CabinSecured, CabinDim"
-/// (VP_SPEC § 1.4). Empty when it has them all.
+/// (docs/VP_SPEC.md § 1.4). Empty when it has them all.
 std::string missingList(const Pack& pack);
 
 }  // namespace xn

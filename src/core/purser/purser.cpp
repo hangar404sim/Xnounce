@@ -1,7 +1,7 @@
 /// @file
-/// The purser's tick, its queue bookkeeping, the phase estimate (D-20) and
-/// working out how far a flight already is when the plugin starts mid-flight
-/// (VP_SPEC § 4.4).
+/// Purser tick loop, queue bookkeeping, fallback phase estimation
+/// (docs/VP_SPEC.md (D-20)), and mid-flight state inference
+/// (docs/VP_SPEC.md § 4.4).
 #include "core/purser/purser.h"
 
 #include <algorithm>
@@ -50,8 +50,7 @@ double Purser::randIn(double lo, double hi) {
 }
 
 double Purser::checkDuration(int pax, const Settings& set) {
-  // § 4.1, D-12: (45 s + 0.35 s per passenger) x type factor x (1 +/- 20 %)
-  // x the user's multiplier.
+  // Cabin check duration model in seconds (docs/VP_SPEC.md § 4.1, D-12).
   return (45.0 + 0.35 * std::max(0, pax)) * type_.typeFactor *
          randIn(0.8, 1.2) * std::max(0.1f, set.checkMultiplier);
 }
@@ -63,7 +62,12 @@ void Purser::reset() {
   call_ = Call{};
   f_ = Flags{};
   gapUntil_ = 0;
-  callPressed_ = false;
+  callPresses_ = 0;
+  callTimes_.clear();
+  turbulenceAt_ = -1e9;
+  payload_.reset();
+  payloadChanged_ = doubleFlick_ = false;
+  startBy_ = -1;
   boardingNote_.clear();
   lastZulu_ = lastZuluT_ = -1;
   if (music_) out_.setMusic(false);
@@ -159,7 +163,8 @@ void Purser::finishCurrent(Outcome o, std::string detail) {
 }
 
 Phase Purser::estimatePhase(const SimState& s) {
-  // § 4.2, D-20: no FMS phase, or the FMS was never initialized.
+  // Fallback phase estimation when the FMS gives no phase or was never
+  // initialized (docs/VP_SPEC.md § 4.2, D-20).
   if (s.onGround) {
     f_.levelSince = -1;
     if (!f_.flown)
@@ -167,12 +172,9 @@ Phase Purser::estimatePhase(const SimState& s) {
                                                    : Phase::PreFlight;
     return Phase::Done;
   }
-  // The aircraft's own phase hint first, when it gives one.
   if (s.cues.phaseHint) return *s.cues.phaseHint;
   if (!s.cues.phaseKnown && !f_.climbEntered && s.aglFt < 1500 && s.vsFpm > 0)
     return Phase::Takeoff;
-  // Cruise: level at the FMS cruise altitude, or without one, level above
-  // 10,000 ft for 60 s.
   const bool level = std::fabs(s.vsFpm) < 300;
   if (level) {
     if (f_.levelSince < 0) f_.levelSince = s.t;
@@ -195,9 +197,9 @@ Phase Purser::estimatePhase(const SimState& s) {
 
 bool Purser::estimateWanted(const SimState& s, const Settings& set) const {
   if (!s.fmsPhase) return true;
-  // An FMS that was never initialized reads PreFlight all flight. The ToLiss
-  // also drops from Done to PreFlight at shutdown (Run2), which doesn't
-  // count.
+  // An uninitialized FMS stays in PreFlight throughout the flight. Require
+  // !fmsLeftPreflight so aircraft that reset Done -> PreFlight at engine
+  // shutdown (such as ToLiss) do not falsely trigger estimation after landing.
   return *s.fmsPhase == Phase::PreFlight && !f_.fmsLeftPreflight && f_.flown &&
          f_.liftoffAt >= 0 && s.t - f_.liftoffAt >= set.fmsEstimateAfterS;
 }
@@ -242,8 +244,9 @@ void Purser::infer(const SimState& s) {
         "purser: started moving on the ground: boarding, doors and the safety "
         "briefing marked done");
   } else if (s.enginesRunning > 0) {
-    // A hot start: no boarding with engines running. Shutting them down at
-    // the gate starts over; taxiing out runs the departure from here.
+    // Hot start: skip boarding while engines run; shutting them down at the
+    // gate resets for boarding, while taxiing continues departure from here
+    // (docs/VP_SPEC.md § 4.4).
     f_.boardingComplete = f_.armDoors = f_.armDoorsFinished = true;
     f_.armDoorsAt = s.t;
     f_.hotStart = true;
@@ -267,20 +270,45 @@ void Purser::freshFlight(const SimState& s) {
   boardingNote_.clear();
 }
 
-void Purser::updateMusic(const SimState& s) {
-  // A short loss is a power transfer: the PA's cut-out silences the music
-  // for it, and the playlist goes on (D-31).
+void Purser::updateMusic(const SimState& s, const Settings& set) {
+  // Pre-boarding music runs while the turnaround service prepares the cabin,
+  // or with AC power and an open door at the gate, stopping if the aircraft
+  // prepares to depart (docs/VP_SPEC.md (D-36)).
+  const bool idle = !f_.boarding && !f_.boardingComplete && !f_.armDoors &&
+                    !f_.takeoff && !f_.flightComplete && !f_.hotStart;
+  const bool leaving = s.beacon || s.gsKt > 1 || s.enginesRunning > 0;
+  if (!set.preboardMusic || !idle || leaving) {
+    if (f_.preMusic && !f_.boarding)
+      logInfo("purser: the music before boarding stops");
+    f_.preMusic = false;
+  } else if (!f_.preMusic && s.onGround &&
+             (s.svc.preparing || (s.acPower && s.doorMax > 0.5f))) {
+    f_.preMusic = true;
+    note(s.t, std::string("music before boarding (") +
+                  (s.svc.preparing ? "the turnaround service prepares the "
+                                     "aircraft"
+                                   : "AC power with a door open") +
+                  ")");
+  }
+  // Brief power losses (< kPowerLossS) are AC bus transfers: the PA cut-out
+  // silences audio momentarily while keeping the playlist running
+  // (docs/VP_SPEC.md § 4.6, D-31).
   if (s.acPower)
     acLostAt_ = -1;
   else if (acLostAt_ < 0)
     acLostAt_ = s.t;
   const bool power = s.acPower || s.t - acLostAt_ < kPowerLossS;
   const bool want = power && !s.replay &&
-                    ((f_.boarding && !f_.boardingComplete) ||
+                    ((f_.boarding && !f_.boardingComplete) || f_.preMusic ||
                      (f_.deboarding && !f_.deboardComplete));
   if (want != music_) {
     music_ = want;
     out_.setMusic(want);
+  } else if (want && !out_.musicOn()) {
+    // Re-request music if the audio player dropped it independently (e.g.
+    // after a sound-bank reload, pack rescan, or stopAll).
+    logInfo("purser: the player had dropped the music: on again");
+    out_.setMusic(true);
   }
 }
 
@@ -310,7 +338,6 @@ void Purser::applyAdvance(const SimState& s, const Settings& set) {
   consider(f_.landingCheckDone,
            !f_.landingSecuredQueued && f_.landingCheckDone >= 0);
   consider(f_.deboardDone, f_.deboarding && !f_.deboardComplete);
-  consider(f_.turnaroundAt, f_.turnaroundAt >= 0);
   for (Item& i : queue_) consider(i.notBefore, true);
   if (best) {
     if (best == &preSafetyAt) {
@@ -322,7 +349,7 @@ void Purser::applyAdvance(const SimState& s, const Settings& set) {
     }
     return;
   }
-  // Nothing is timed: Advance stands in for what the purser waits for.
+  // No pending timer: satisfy the next condition-gated stage instead.
   if (f_.armDoorsFinished && !f_.safetyQueued && f_.movedAt < 0 &&
       !f_.takeoff) {
     f_.movedAt = t - f_.safetyAfterMove;
@@ -341,7 +368,7 @@ void Purser::applyAdvance(const SimState& s, const Settings& set) {
     return;
   }
   if (f_.boarding && !f_.boardingComplete) {
-    f_.forceBoardingComplete = true;
+    f_.forceWhy = "advanced";
     return;
   }
   if (f_.landingCheckDone >= 0 && !f_.landingSecuredQueued) {
@@ -364,21 +391,42 @@ void Purser::tick(const SimState& s, const Settings& set) {
   zulu_ = s.zuluSec;
   local_ = s.localTimeSec;
   preSafetyDelay_ = set.preSafetyDelay;
-  doorSettle_ = set.boardingDoorSettle;
-  mode_ = set.boarding();
+  endBeforeEtd_ = set.endBeforeEtdS;
+  delayCallAfter_ = set.delayCallAfterS;
   svc_ = s.svc;
   if (!f_.inferred) {
-    // X-Plane is still settling the aircraft right after a load (Run2 showed
-    // 0.7 kt on the first tick), so the start state is taken kSettleS later
-    // (§ 4.4).
+    // Wait kSettleS before inferring initial state: X-Plane physics can report
+    // spurious groundspeed (e.g. ~0.7 kt) on the first ticks after loading an
+    // aircraft or situation (docs/VP_SPEC.md § 4.4).
     if (f_.settleFrom < 0) f_.settleFrom = s.t;
     if (s.t - f_.settleFrom < kSettleS) return;
     infer(s);
   }
-  watchClock(s);
+  watchClock(s, set);
+  // Evaluate ETD even before boarding so clock-mismatch warnings appear
+  // immediately; return value is intentionally ignored
+  // (docs/VP_SPEC.md § 4.1a).
+  if (!f_.boarding && !f_.boardingComplete && !f_.takeoff && !f_.hotStart)
+    etdOnClock(s, set);
   flick_ = detectFlick(s, set);
+  doubleFlick_ = false;
+  // Watch payload only while stationary at the gate before boarding without a
+  // turnaround service, so state restored on load and unloading at the stand
+  // do not trigger boarding (docs/VP_SPEC.md § 4.1a).
+  const bool payloadEligible =
+      s.onGround && s.enginesRunning == 0 && s.gsKt < 1 && !f_.boarding &&
+      !f_.boardingComplete && !f_.armDoors && !f_.takeoff && !f_.hotStart &&
+      !f_.flightComplete && !s.svc.running;
+  payloadChanged_ = payload_.update(s.t, s.payload, payloadEligible);
+  if (payloadChanged_)
+    logInfo("purser: payload changed at the gate (now %.1f)",
+            static_cast<double>(s.payload));
+  lastPax_ = s.pax;
+  lastFuelKg_ = s.fuelKg;
+  lastCargoKg_ = s.cargoKg;
   if (s.fmsPhase && *s.fmsPhase != Phase::PreFlight) f_.fmsLeftPreflight = true;
-  // D-26: a new OFP after a completed flight starts the next one.
+  // With turnaround off, a new OFP after a completed flight begins the next
+  // leg (docs/VP_SPEC.md (D-26)).
   if (!f_.takeoff && !f_.flown && plan_.valid) f_.flightSeqno = plan_.seqno;
   if (f_.flightComplete && plan_.valid && plan_.seqno != f_.flightSeqno &&
       s.onGround) {
@@ -388,8 +436,8 @@ void Purser::tick(const SimState& s, const Settings& set) {
     note(s.t, "new SimBrief OFP for this airport: the next flight begins");
   }
 
-  // Lift-off (§ 4.2): 5 s above 50 ft AGL, or the aircraft's lift-off cue
-  // after its takeoff power cue.
+  // Lift-off detection (docs/VP_SPEC.md § 4.2): require takeoffPowerSeen
+  // before trusting the aircraft's liftoff cue, with a 5 s airborne fallback.
   if (s.cues.takeoffPower == 1) f_.takeoffPowerSeen = true;
   if (!s.onGround && s.aglFt > 50) {
     if (f_.airborneSince < 0) f_.airborneSince = s.t;
@@ -406,7 +454,6 @@ void Purser::tick(const SimState& s, const Settings& set) {
     note(s.t, "lift-off (" + s.cues.liftoffLabel + ")");
   }
 
-  // D-20: estimate the phase when the FMS gives none.
   const bool wantEstimate = estimateWanted(s, set);
   if (wantEstimate && !estimating_ && !f_.estimateLogged && s.fmsPhase) {
     f_.estimateLogged = true;
@@ -423,7 +470,8 @@ void Purser::tick(const SimState& s, const Settings& set) {
   phase_ = estimating_ ? estimatePhase(s) : *s.fmsPhase;
 
   if (!f_.decompression && s.paxMasks && s.mslFt > 10000) {
-    // § 4.1: a decompression pre-empts everything.
+    // Decompression pre-empts active and queued announcements and cancels
+    // CabinService for the rest of the flight (docs/VP_SPEC.md § 4.1).
     f_.decompression = true;
     if (current_) {
       out_.stop();
@@ -442,15 +490,16 @@ void Purser::tick(const SimState& s, const Settings& set) {
     advanceRequested_ = false;
     applyAdvance(s, set);
   }
-  if (callPressed_) {
-    callPressed_ = false;
-    onCabinCall(s, set);
-  }
+  // Process every queued press individually so rapid triple-presses within
+  // kTripleCallS are not coalesced (docs/VP_SPEC.md § 4.3a).
+  for (; callPresses_ > 0; --callPresses_) onCabinCall(s, set);
+  if (flick_) onFlick(s, set);
   departure(s, set);
   flight(s, set);
   arrival(s, set);
-  updateMusic(s);
+  updateMusic(s, set);
   runQueue(s, set);
+  startBy_ = startBySec(set);
   f_.slidesWere = s.slidesArmed;
   prevPhase_ = phase_;
 }

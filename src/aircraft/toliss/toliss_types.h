@@ -1,6 +1,6 @@
 /// @file
-/// The ToLiss Airbus models: how one is recognised and what Xnounce needs to
-/// know about each (VP_SPEC § 3.1, docs/aircraft/toliss.md).
+/// ToLiss Airbus model recognition and per-model metadata
+/// (docs/VP_SPEC.md § 3.1, docs/aircraft/toliss.md).
 #pragma once
 
 #include <string>
@@ -23,21 +23,23 @@ Family familyFrom(std::string_view acfIcao, std::string_view acfFile);
 /// CEO engine (CFM..., IAE...), -1 when it is neither.
 int engineIsNeo(std::string_view engineCode);
 
-/// The words of the Airbus cockpit.
+/// Airbus cockpit terminology for UI and log messages.
 const CockpitTerms& terms();
-/// Type tags, factors, boarding lead and wording of one model.
+/// Builds the `AircraftType` (tags, type factor, and cockpit wording) for one
+/// model.
 AircraftType makeType(Family f, bool neo, const Options& o);
-/// The passenger cabin of a family, aft of the pilot's eye (VP_SPEC § 4.5),
-/// from Airbus's published cabin lengths.
+/// Passenger cabin geometry aft of the pilot's eye (docs/VP_SPEC.md § 4.5),
+/// using Airbus's published cabin lengths.
 CabinGeometry cabinOf(Family f, const Options& o);
 
-/// What decides which type is being flown right now.
+/// Inputs used to determine the active ToLiss model and engine variant.
 struct TypeInputs {
-  /// ICAO designator X-Plane reports now. ToLiss changes it when the engine
-  /// option changes (A321 <-> A21N).
+  /// ICAO designator X-Plane reports now. ToLiss updates it at runtime when
+  /// the engine option changes (A321 <-> A21N).
   std::string liveIcao;
-  /// ICAO designator and file name from when the aircraft loaded.
+  /// ICAO designator recorded when the aircraft loaded.
   std::string loadedIcao;
+  /// .acf file name, used as fallback when the ICAO designator is unknown.
   std::string acfFile;
   /// Livery folder name. ToLiss liveries start with an engine code in square
   /// brackets, for example "[LEAST] Lufthansa".

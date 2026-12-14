@@ -1,17 +1,18 @@
 # 737: a call waits while the aircraft's own captain message plays
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    30.50  note   boarding started (doors open), complete in 18:06
-    30.50  out    music on
-    30.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now -
-    30.50  next   BoardingWelcome in 0:39 | BoardingComplete in 18:06 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+     0.25  next   Boarding starts on a payload change on the EFB, or NO SMOKING (CHIME) flicked twice
+    48.50  note   boarding started (NO SMOKING (CHIME) flicked twice), loaded in 18:06
+    48.50  out    music on
+    48.50  state  Boarding | PreFlight | boarding 48.50..1134.54 | attempt 1 | now -
+    48.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 18:06 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
    105.50  out    play BoardingWelcome
    105.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-   105.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now BoardingWelcome
-   105.50  next   BoardingWelcome in 4:32 | BoardingComplete in 16:51 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+   105.50  state  Boarding | PreFlight | boarding 48.50..1134.54 | attempt 1 | now BoardingWelcome
+   105.50  next   BoardingWelcome in 4:50 | BoardingComplete, doors close in 17:09 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
    113.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-   113.50  state  Boarding | PreFlight | boarding 30.50..1116.54 | attempt 1 | now -
-   113.50  next   BoardingWelcome in 4:24 | BoardingComplete in 16:43 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+   113.50  state  Boarding | PreFlight | boarding 48.50..1134.54 | attempt 1 | now -
+   113.50  next   BoardingWelcome in 4:42 | BoardingComplete, doors close in 17:01 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
 --- log ---
-INFO  purser: boarding started (doors open), complete in 18:06
+INFO  purser: NO SMOKING (CHIME) flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING (CHIME) flicked twice), loaded in 18:06
 INFO  purser: BoardingWelcome playing: BoardingWelcome

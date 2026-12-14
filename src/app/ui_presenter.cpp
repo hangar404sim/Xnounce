@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/app/ui_presenter.h`; the interface is documented there.
 #include "app/ui_presenter.h"
 
 #include <algorithm>
@@ -22,8 +20,8 @@ std::string fmt(const char* f, double v) {
   return buf;
 }
 
-/// Adds the aircraft's rows to the Live inputs table, each below the row it
-/// names, or at the end when that row isn't there.
+// Inserts aircraft rows below the row named by `LiveRow::after`, or appends
+// when that label is absent.
 void insertAircraftRows(std::vector<std::pair<std::string, std::string>>& rows,
                         const std::vector<LiveRow>& extra) {
   for (const LiveRow& r : extra) {
@@ -39,12 +37,12 @@ void insertAircraftRows(std::vector<std::pair<std::string, std::string>>& rows,
 
 void fillFlight(ui::UiModel::Flight& f, const FlightPlanService& plans,
                 const AirlineTable& airlines, const SimState& sim,
-                const Settings& settings, const std::string& boardingNote) {
+                const std::string& boardingNote, double startBySec) {
   f = {};
   if (!plans.installed()) {
     f.reason =
-        "simbrief_hub is not installed: boarding starts when a door has been "
-        "open at the gate.";
+        "simbrief_hub is not installed: the doors close when the aircraft is "
+        "loaded.";
     return;
   }
   const std::optional<Ofp>& ofp = plans.ofp();
@@ -58,14 +56,14 @@ void fillFlight(ui::UiModel::Flight& f, const FlightPlanService& plans,
   f.origin = ofp->origin;
   f.destination = ofp->destination;
   f.etd = zuluLabel(secondOfDay(static_cast<double>(ofp->estOut)));
-  // The airline name comes from the callsign. The route bar uses the
-  // positions of this plan's airports, so it is shown only while the plan
-  // passes its check or is the plan being flown.
+  // Look up the airline name from a 3-letter ICAO callsign prefix.
   if (f.callsign.size() >= 3 &&
       std::isalpha(static_cast<unsigned char>(f.callsign[0])) &&
       std::isalpha(static_cast<unsigned char>(f.callsign[1])) &&
       std::isalpha(static_cast<unsigned char>(f.callsign[2])))
     f.airline = airlines.nameFor(f.callsign.substr(0, 3));
+  // Show route progress only while this plan is accepted or actively flown, so
+  // a rejected or next-leg OFP's airports do not draw an unrelated route bar.
   const OfpTracker& tracker = plans.tracker();
   const OfpPlace& origin = plans.origin();
   const OfpPlace& dest = plans.destination();
@@ -80,34 +78,33 @@ void fillFlight(ui::UiModel::Flight& f, const FlightPlanService& plans,
     }
   }
   if (tracker.latched() && !plans.accepted()) {
-    f.state = 1;
+    f.state = 1;  // in use
     f.line = tracker.status();
     return;
   }
   if (!plans.accepted()) {
-    f.state = 2;
+    f.state = 2;  // ignored
     f.reason = "Not used here: " +
                (plans.rejection().empty() ? std::string("not checked yet")
                                           : plans.rejection()) +
-               ". Boarding starts when a door has been open at the gate.";
+               ". The doors close when the aircraft is loaded.";
     return;
   }
-  f.state = 1;
+  f.state = 1;  // in use
   const BoardingPlan& plan = plans.plan();
-  if (plan.valid) {
-    f.etd = zuluLabel(plan.etdSec);
-    f.boarding = zuluLabel(plan.boardingAtSec);
-  }
-  if (settings.boarding() != BoardingStart::Schedule) {
-    f.line = settings.boarding() == BoardingStart::Doors
-                 ? "Not used for boarding (Boarding starts: Doors open)"
-                 : "Not used for boarding (Boarding starts: Cabin call only)";
-  } else if (plan.valid && sim.zuluSec >= 0 && boardingNote.empty()) {
-    const double until = secondsUntil(plan.boardingAtSec, sim.zuluSec);
-    if (until > 0) {
-      char buf[48];
-      std::snprintf(buf, sizeof(buf), "Boarding in %d:%02d",
-                    static_cast<int>(until) / 60, static_cast<int>(until) % 60);
+  if (plan.valid) f.etd = zuluLabel(plan.etdSec);
+  // docs/VP_SPEC.md § 4.1a: before boarding, show when it should start.
+  if (plan.valid && startBySec >= 0 && boardingNote.empty()) {
+    f.boarding = zuluLabel(startBySec);
+    if (sim.zuluSec >= 0) {
+      const double until = secondsUntil(startBySec, sim.zuluSec);
+      char buf[64];
+      if (until > 0)
+        std::snprintf(buf, sizeof(buf), "Start boarding within %d:%02d",
+                      static_cast<int>(until) / 60,
+                      static_cast<int>(until) % 60);
+      else
+        std::snprintf(buf, sizeof(buf), "Start boarding now: the ETD is close");
       f.line = buf;
     }
   }
@@ -133,8 +130,9 @@ void presentActive(ui::UiModel& m, const ActiveView& v) {
   if (!m.answerHint.empty())
     m.answerHint[0] = static_cast<char>(
         std::toupper(static_cast<unsigned char>(m.answerHint[0])));
-  fillFlight(m.flight, v.plans, v.packs.airlines(), s, set,
-             purser ? purser->boardingNote() : std::string());
+  fillFlight(m.flight, v.plans, v.packs.airlines(), s,
+             purser ? purser->boardingNote() : std::string(),
+             purser ? purser->startBySec(set) : -1.0);
 
   const bool estimated = purser && purser->phaseEstimated();
   const Hearing heard = cabinHearing(set, s);
@@ -203,7 +201,7 @@ void presentActive(ui::UiModel& m, const ActiveView& v) {
        {"Time-of-day tag", timeOfDayName(timeOfDayAt(s.localTimeSec))},
        {"Refuelling", v.refueling ? "yes" : "no"},
        {"Overwater", v.overwater ? "yes" : "no"}});
-  // VP_SPEC § 4.4: Xnounce sleeps during a replay.
+  // docs/VP_SPEC.md § 4.4: Xnounce sleeps during a replay.
   m.stage = s.replay ? std::string("Replay: Xnounce waits until it ends")
                      : purser->stageLabel();
   m.calling = purser->calling();
@@ -214,14 +212,16 @@ void presentActive(ui::UiModel& m, const ActiveView& v) {
   const double from = purser->boardingStartedAt(),
                until = purser->boardingEndsAt();
   const BoardingPlan& plan = v.plans.plan();
+  // Values >= 1e11 represent Purser's "no modeled end time" sentinel when the
+  // aircraft's own turnaround service controls boarding.
   if (from >= 0 && until > from && until < 1e11) {
     m.boardingFrac =
         static_cast<float>(std::clamp((s.t - from) / (until - from), 0.0, 1.0));
     m.boardingLeftSec = std::max(0.0, until - s.t);
     m.boardingPax = plan.valid && plan.pax > 0 ? plan.pax : s.pax;
   } else if (from >= 0 && plan.valid && plan.pax > 0) {
-    // The aircraft's turnaround service boards (VP_SPEC § 4.1c): progress by
-    // the passengers on board, no time left to tell.
+    // Turnaround service boarding (docs/VP_SPEC.md § 4.1c): show passenger
+    // ratio with no modeled time remaining.
     m.boardingFrac = static_cast<float>(
         std::clamp(static_cast<double>(s.pax) / plan.pax, 0.0, 1.0));
     m.boardingPax = plan.pax;
@@ -306,7 +306,7 @@ std::vector<std::string> explainSelection(const Pack* pack, int annType,
   if (!pack) return {"No active pack."};
   if (annType < 0 || annType >= kAnnTypeCount) return lines;
   c.context = static_cast<CallContext>(std::clamp(callContext, 0, 2));
-  Rng rng(1);
+  Rng rng(1);  // Fixed seed for deterministic tie-breaking in the UI explainer.
   const Selection sel =
       selectSound(*pack, static_cast<AnnType>(annType), c, rng);
   lines.push_back(

@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/core/cabin_crew/cabin_crew.h`; the interface is documented
-/// there.
 #include "core/cabin_crew/cabin_crew.h"
 
 namespace xn {
@@ -44,7 +41,8 @@ void CabinCrew::reset() {
 
 CabinPlan CabinCrew::plan(const CabinStage& c, const SimState& s,
                           const Settings& set) {
-  // D-15 with a little hysteresis.
+  // Darkness threshold with hysteresis so lights don't flicker at sunset
+  // (docs/VP_SPEC.md, D-15).
   if (!darkKnown_) {
     dark_ = s.sunPitchDeg < set.darkSunDeg;
     darkKnown_ = true;

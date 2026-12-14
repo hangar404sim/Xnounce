@@ -1,6 +1,5 @@
-// The services between the parts of the plugin, without X-Plane: the Airline
-// Pack service, the flight plan service and the presenter that fills the
-// window's model.
+// Unit tests for X-Plane-independent app services: PackService,
+// FlightPlanService, and the UI presenter.
 #include <doctest/doctest.h>
 
 #include <chrono>
@@ -19,10 +18,8 @@ using namespace xn;
 
 namespace {
 
-// ---- packs
-// -------------------------------------------------------------------
-
-// A folder of packs made of empty .ogg files: a scan reads only the names.
+// Creates a temporary pack directory with empty .ogg files (scanning reads
+// filenames only, not audio payloads).
 std::string makePacks(
     const char* name,
     const std::map<std::string, std::vector<std::string>>& packs) {
@@ -37,7 +34,6 @@ std::string makePacks(
   return root.string() + "/";
 }
 
-// Starts a scan and waits for it.
 void scan(PackService& packs) {
   packs.startScan("");
   for (int k = 0; k < 500 && !packs.poll({}); ++k)
@@ -53,9 +49,6 @@ PackService::Request request(const char* flightNumber, bool locked = false,
   r.why = why;
   return r;
 }
-
-// ---- flight plans
-// ------------------------------------------------------------
 
 struct FakeHub : FlightPlanSource {
   bool hub = true;
@@ -99,7 +92,6 @@ AircraftType a320() {
   AircraftType t;
   t.label = "A320";
   t.designators = {"A320", "A20N"};
-  t.lead = {30, 37, 180};
   return t;
 }
 
@@ -124,16 +116,16 @@ TEST_CASE("pack service: scan, resolve, lock and keep the pack by name") {
   CHECK(!packs.library());
   scan(packs);
   CHECK(packs.library()->packs.size() == 2);
-  CHECK(!packs.pack());  // nothing chosen before resolve
+  CHECK(!packs.pack());  // Scanning alone does not select a pack.
 
   packs.resolve(request("DLH400", false, "activated"));
   REQUIRE(packs.pack());
   CHECK(packs.pack()->name == "DLH");
   CHECK(packs.resolvedFlightNumber() == "DLH400");
-  // DLH has variants 1 and 2 only, so the session variant is one of them
+  // DLH defines variants 1 and 2 only, so the chosen variant must be 1 or 2.
   CHECK((packs.variant() == 1 || packs.variant() == 2));
 
-  // locked: a new flight number changes nothing but is remembered
+  // While locked, a new flight number keeps the active pack but is remembered.
   packs.resolve(request("BAW12", true));
   CHECK(packs.pack()->name == "DLH");
   CHECK(packs.resolvedFlightNumber() == "BAW12");
@@ -141,7 +133,7 @@ TEST_CASE("pack service: scan, resolve, lock and keep the pack by name") {
   CHECK(packs.pack()->name == "Default");
   CHECK(packs.variant() == 0);
 
-  // a rescan drops the pack pointer; the caller keeps it by name
+  // Rescanning invalidates the active pack pointer; callers restore it by name.
   packs.resolve(request("DLH400"));
   bool stopped = false;
   packs.startScan("");
@@ -173,14 +165,13 @@ TEST_CASE(
   CHECK(packs.liveryConfig().airline == "DLH");
   CHECK(packs.customTags(false, "WiFi,USB") ==
         std::vector<std::string>{"Premium", "WiFi"});
-  // WiFi is there already, so only USB is added
+  // Deduplicates tags already present from airlinepack.cfg, appending only USB.
   CHECK(packs.customTags(true, "WiFi,USB") ==
         std::vector<std::string>{"Premium", "WiFi", "USB"});
 }
 
 TEST_CASE("flight plan service: no hub, a plan here, a plan elsewhere") {
   Settings set;
-  set.leadJitterS = 0;
   FakeHub hub;
   FlightPlanService plans(hub, set);
   std::vector<std::string> trace;
@@ -212,7 +203,8 @@ TEST_CASE("flight plan service: no hub, a plan here, a plan elsewhere") {
   CHECK(intro[0] == "simbrief accepted");
   CHECK(intro[1].rfind("boarding plan: DLH400 EDDM-EGLL", 0) == 0);
 
-  // a teleport to Frankfurt: checked again at once, then ignored
+  // Teleport to Frankfurt (50.0333, 8.5706): re-evaluated at once and rejected
+  // as too far from origin EDDM.
   plans.resetFlight();
   SimState frankfurt = atMunich(3);
   frankfurt.lat = 50.0333;
@@ -232,26 +224,24 @@ TEST_CASE("flight plan service: no hub, a plan here, a plan elsewhere") {
 TEST_CASE(
     "flight plan service: the plan accepted at takeoff stays the flight's") {
   Settings set;
-  set.leadJitterS = 0;
   FakeHub hub;
   FlightPlanService plans(hub, set);
   hub.load(3);
   plans.tick(atMunich(1), false, a320(), "A20N");
   REQUIRE(plans.accepted());
-  plans.tick(atMunich(2), true, a320(), "A20N");  // takeoff: latched now
+  plans.tick(atMunich(2), true, a320(), "A20N");  // tookOff = true latches OFP.
   CHECK(plans.tracker().latched());
   SimState cruise = atMunich(20);
   cruise.onGround = false;
   cruise.lat = 50.0333;
   cruise.lon = 8.5706;
   plans.tick(cruise, true, a320(), "A20N");
-  CHECK(plans.callsign() == "DLH400");  // still this flight's plan
+  CHECK(plans.callsign() == "DLH400");  // Stays latched away from origin.
   CHECK(plans.plan().summary == "the OFP is in use for this flight");
   CHECK(plans.tracker().status().find("en route to EGLL") != std::string::npos);
 
-  // the Flight card while en route
   ui::UiModel::Flight f;
-  fillFlight(f, plans, AirlineTable::builtin(), cruise, set, "");
+  fillFlight(f, plans, AirlineTable::builtin(), cruise, "", -1);
   CHECK(f.state == 1);
   CHECK(f.callsign == "DLH400");
   CHECK(f.line.find("en route to EGLL") != std::string::npos);
@@ -263,10 +253,11 @@ TEST_CASE(
     "flight plan service: an airport X-Plane can't find yet is looked up again "
     "for 2 min (Run1(XN))") {
   Settings set;
-  set.leadJitterS = 0;
   FakeHub hub;
   const auto eddm = hub.airports["EDDM"];
-  hub.airports.erase("EDDM");  // the nav data isn't ready after the load
+  // Regression guard: X-Plane's nav data may not be populated immediately after
+  // aircraft load; retry for 2 min before rejecting the OFP.
+  hub.airports.erase("EDDM");
   FlightPlanService plans(hub, set);
   std::vector<std::string> trace;
   plans.setEventSink(
@@ -278,12 +269,12 @@ TEST_CASE(
   CHECK(std::none_of(trace.begin(), trace.end(), [](const std::string& l) {
     return l.rfind("simbrief ignored", 0) == 0;
   }));
-  hub.airports["EDDM"] = eddm;  // ready now
+  hub.airports["EDDM"] = eddm;
   plans.tick(atMunich(12), false, a320(), "A20N");
   CHECK(plans.accepted());
   CHECK(plans.plan().valid);
 
-  // A miss that lasts: ignored after 2 min, then not looked up again.
+  // Persistent miss: rejected once the 2 min lookup window expires.
   FakeHub hub2;
   hub2.airports.erase("EDDM");
   FlightPlanService plans2(hub2, set);
@@ -298,8 +289,9 @@ TEST_CASE(
 TEST_CASE(
     "flight plan service: passengers coming aboard log no new plan lines "
     "(Run1(XN))") {
+  // Regression guard: incremental passenger boarding (e.g., Airside Services)
+  // must not re-log the boarding plan or shift the ETD once boarding has begun.
   Settings set;
-  set.leadJitterS = 0;
   FakeHub hub;
   FlightPlanService plans(hub, set);
   std::vector<std::string> trace;
@@ -309,7 +301,7 @@ TEST_CASE(
   hub.load(3);
   plans.tick(atMunich(1), false, a320(), "A20N");
   REQUIRE(plans.plan().valid);
-  const double boardingAt = plans.plan().boardingAtSec;
+  const double etd = plans.plan().etdSec;
   plans.setBoardingBegun(true);
   for (int pax = 1; pax <= 150; ++pax) {
     SimState s = atMunich(10 + pax);
@@ -317,42 +309,45 @@ TEST_CASE(
     plans.tick(s, false, a320(), "A20N");
   }
   CHECK(trace.size() == 1);
-  CHECK(plans.plan().boardingAtSec == doctest::Approx(boardingAt));
+  CHECK(plans.plan().etdSec == doctest::Approx(etd));
 }
 
 TEST_CASE("presenter: the Flight card before boarding") {
   Settings set;
-  set.leadJitterS = 0;
   FakeHub hub;
   FlightPlanService plans(hub, set);
   ui::UiModel::Flight f;
 
   hub.hub = false;
   plans.tick(atMunich(1), false, a320(), "A20N");
-  fillFlight(f, plans, AirlineTable::builtin(), atMunich(1), set, "");
+  fillFlight(f, plans, AirlineTable::builtin(), atMunich(1), "", -1);
   CHECK(f.state == 0);
   CHECK(f.reason.find("simbrief_hub is not installed") == 0);
 
   hub.hub = true;
   plans.tick(atMunich(2), false, a320(), "A20N");
-  fillFlight(f, plans, AirlineTable::builtin(), atMunich(2), set, "");
+  fillFlight(f, plans, AirlineTable::builtin(), atMunich(2), "", -1);
   CHECK(f.reason == "No OFP in simbrief_hub yet.");
 
   hub.load(3);
   plans.tick(atMunich(3), false, a320(), "A20N");
-  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), set, "");
+  // Purser start-by time (docs/VP_SPEC.md § 4.1a): 12:40Z for the 13:15Z ETD.
+  const double startBy = 12 * 3600 + 40 * 60;
+  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), "", startBy);
   CHECK(f.state == 1);
   CHECK(f.callsign == "DLH400");
   CHECK(f.airline == "Lufthansa");
   CHECK(f.etd == "13:15Z");
-  CHECK(f.boarding == "12:39Z");  // 13:15 less 30 + 7 x 150/180 min
-  CHECK(f.line == "Boarding in 39:10");
-  // a boarding note replaces the countdown
-  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), set, "note");
+  CHECK(f.boarding == "12:40Z");
+  CHECK(f.line.rfind("Start boarding within ", 0) == 0);
+  // A boarding note (e.g., clock mismatch) suppresses start-by and countdown.
+  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), "note", startBy);
+  CHECK(f.boarding.empty());
   CHECK(f.line.empty());
-  set.boardingStart = static_cast<int>(BoardingStart::Doors);
-  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), set, "");
-  CHECK(f.line == "Not used for boarding (Boarding starts: Doors open)");
+  // startBy == -1 (boarding started) hides start-by while keeping ETD.
+  fillFlight(f, plans, AirlineTable::builtin(), atMunich(3), "", -1);
+  CHECK(f.boarding.empty());
+  CHECK(f.etd == "13:15Z");
 }
 
 TEST_CASE("presenter: the dormant card and the explainer without a pack") {
@@ -396,6 +391,8 @@ TEST_CASE("presenter: an active flight uses the aircraft's words") {
   REQUIRE(m.liveInputs.size() >= 3);
   CHECK(m.liveInputs[0].first == "FMGS phase");
   CHECK(m.liveInputs[0].second == "PreFlight (0)");
-  CHECK(m.liveInputs[2].first == "ECAM / QPAC phase");  // after Purser phase
-  CHECK(m.liveInputs.back().first == "Somewhere");      // unknown anchor: end
+  // Inserted immediately after the "Purser phase" anchor row.
+  CHECK(m.liveInputs[2].first == "ECAM / QPAC phase");
+  // Unknown anchor falls back to appending at the end.
+  CHECK(m.liveInputs.back().first == "Somewhere");
 }

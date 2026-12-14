@@ -12,7 +12,6 @@ void drawPacks(UiModel& m, UiState& st);
 void drawSettings(UiModel& m, UiState& st);
 void drawLog(UiModel& m, UiState& st);
 
-/// Tells the plugin that the settings changed: apply and save them.
 inline void settingsChanged(UiModel& m) {
   if (m.onSettingsChanged) m.onSettingsChanged();
 }

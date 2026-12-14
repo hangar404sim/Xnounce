@@ -1,7 +1,7 @@
 /// @file
 /// The SimBrief flight plan through a flight: reading it, checking that it
 /// belongs to where the aircraft is, following it once airborne, and turning
-/// it into the boarding plan (VP_SPEC § 4.1a, § 4.2a).
+/// it into the boarding plan (docs/VP_SPEC.md § 4.1a, § 4.2a).
 ///
 /// The plan comes from the simbrief_hub plugin and the airport positions from
 /// X-Plane's navigation data. Both sit behind `FlightPlanSource`, so the
@@ -10,7 +10,6 @@
 
 #include <functional>
 #include <optional>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -63,13 +62,13 @@ class FlightPlanService {
   void tick(const SimState& sim, bool tookOff, const AircraftType& type,
             const std::string& flyingIcao);
 
-  /// Tells the service that boarding has begun on this flight. From then on the
-  /// plan keeps the passenger count it had, so passengers coming aboard don't
-  /// move the boarding time (Run1(XN)).
+  /// Freezes the boarding plan's passenger count once boarding starts so
+  /// incremental passenger counts during boarding do not shift the boarding
+  /// duration estimate.
   void setBoardingBegun(bool begun) { boardingBegun_ = begun; }
 
-  /// When boarding starts and the flight departs. Not valid without a usable
-  /// plan; its summary then says why.
+  /// ETD and planned load derived from the active OFP. When invalid, `summary`
+  /// explains why.
   const BoardingPlan& plan() const { return plan_; }
   /// The plan's callsign while the plan may choose the Airline Pack: it
   /// passed its check, or it is this flight's plan. Otherwise empty.
@@ -80,18 +79,18 @@ class FlightPlanService {
   /// Lines that describe the current state, for the start of a new trace.
   std::vector<std::string> traceIntro() const;
 
-  // For the Flight card of the Status tab.
   bool installed() const { return source_.installed(); }
   const std::optional<Ofp>& ofp() const { return ofp_; }
   /// Why there is no plan. Empty when there is one.
   const std::string& noPlanReason() const { return ofpWhy_; }
-  /// The plan passed its origin check.
+  /// True when the current plan passed its origin check.
   bool accepted() const { return ofpOk_; }
   /// Why the plan failed its check. Empty when it passed.
   const std::string& rejection() const { return ofpCheck_; }
   const OfpTracker& tracker() const { return tracker_; }
-  /// Positions of the plan's airports. Unset until the plan was checked.
+  /// Origin airport coordinates; `found` is false until resolved.
   const OfpPlace& origin() const { return originPlace_; }
+  /// Destination airport coordinates; `found` is false until resolved.
   const OfpPlace& destination() const { return destPlace_; }
   /// True when `origin()` and `destination()` belong to the current plan.
   bool placesCurrent() const { return ofp_ && originSeqno_ == ofp_->seqno; }
@@ -99,7 +98,7 @@ class FlightPlanService {
  private:
   void readPlan(const AircraftType& type, const std::string& flyingIcao);
   void check(const SimState& sim, bool tookOff, bool force);
-  void updateBoardingPlan(const SimState& sim, const AircraftType& type);
+  void updateBoardingPlan(const SimState& sim);
   void event(double t, const std::string& what) {
     if (sink_) sink_(t, what);
   }
@@ -107,32 +106,28 @@ class FlightPlanService {
   FlightPlanSource& source_;
   const Settings& settings_;
   std::function<void(double, const std::string&)> sink_;
-  std::mt19937 rng_{std::random_device{}()};
 
   std::optional<Ofp> ofp_;
   std::string ofpWhy_;
   bool ofpOk_ = false;
   std::string ofpCheck_;
   OfpPlace originPlace_, destPlace_;
-  /// Plan number the airport positions were looked up for.
+  /// Plan seqno the cached airport positions belong to, or -1 if none.
   int originSeqno_ = -1;
-  /// When the airport lookup for `originSeqno_` began, and whether a missed
-  /// origin is still being looked up again (VP_SPEC § 4.2a).
+  /// Purser clock time when airport lookup for `originSeqno_` began, or -1.
   double lookupSince_ = -1;
+  /// True while retrying a missed origin lookup (docs/VP_SPEC.md § 4.2a).
   bool lookupPending_ = false;
   bool boardingBegun_ = false;
-  /// The passenger count the plan keeps while boarding, or -1.
+  /// Frozen passenger count kept while boarding is in progress, or -1.
   int boardingPax_ = -1;
   OfpTracker tracker_;
   bool lastTookOff_ = false;
   double nextCheck_ = -1;
   BoardingPlan plan_;
-  /// Random part of the boarding lead, rolled once per plan.
-  double leadJitter_ = 0;
-  int jitterSeqno_ = -1;
+  /// Latest boarding plan summary, emitted at the start of a new trace.
   std::string planLogged_;
-  /// The logged plan without its passenger count: a new line only when the
-  /// times or the plan change.
+  /// Last logged summary; suppresses duplicate log and trace lines.
   std::string planLogKey_;
   int loggedSeqno_ = -1;
 };

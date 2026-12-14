@@ -1,8 +1,6 @@
-# Third-party code, pinned. Everything is compiled into the plugin; nothing is
-# installed or found on the system except OpenGL and threads.
-#
-# The presets point FETCHCONTENT_BASE_DIR at build/_deps, so the dev, release
-# and asan builds share one download.
+# Third-party dependencies, pinned and compiled into the plugin (only OpenGL and
+# threads come from the system). CMakePresets.json points FETCHCONTENT_BASE_DIR
+# at build/_deps so all presets share one download.
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 
@@ -16,9 +14,9 @@ FetchContent_Declare(imgui
 FetchContent_Declare(imgwindow
     GIT_REPOSITORY https://github.com/slgoldberg/ImgWindow.git
     GIT_TAG ef979d57cb86e50cb7e98c1036cd9fd4805eccc7)   # v2.2.2: XPLM 4.4b3+ Panel Graphics (global coords)
-# libogg, libvorbis and doctest are used as plain sources. SOURCE_SUBDIR points
-# at a folder that doesn't exist, so FetchContent downloads them and never runs
-# their own CMake.
+# libogg, libvorbis and doctest are compiled as plain sources; pointing
+# SOURCE_SUBDIR at a nonexistent folder prevents FetchContent from running their
+# upstream CMakeLists.txt.
 FetchContent_Declare(ogg
     GIT_REPOSITORY https://github.com/xiph/ogg.git
     GIT_TAG v1.3.6

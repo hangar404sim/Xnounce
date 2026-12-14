@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/toliss/toliss_module.h`; the interface is
-/// documented there.
 #include "aircraft/toliss/toliss_module.h"
 
 #include <algorithm>
@@ -33,7 +30,7 @@ Module::Module(const Options& options) : options_(options) {
           &ohpLights_,    &ecam_,      &qpac_,           &throttle_,
           &sdSpoilers_,   &gearLever_, &flapLever_,      &cargoDoors_,
           &leftLand_,     &rightLand_, &volInternalRef_, &volCockpit_,
-          &volSpkrs_,     &doorBlend_};
+          &volSpkrs_,     &doorBlend_, &fwdCargo_,       &aftCargo_};
   for (auto& r : acpKnob_) raw_.push_back(&r);
   for (auto& r : acpVol_) raw_.push_back(&r);
   for (auto& r : acpPaKnob_) raw_.push_back(&r);
@@ -47,7 +44,7 @@ Module::Module(const Options& options) : options_(options) {
            &throttle_,      &sdSpoilers_,     &gearLever_,     &flapLever_,
            &cargoDoors_,    &landing_,        &landingSwitch_, &leftLand_,
            &rightLand_,     &volInternalRef_, &volCockpit_,    &volSpkrs_,
-           &doorBlend_};
+           &doorBlend_,     &fwdCargo_,       &aftCargo_};
   for (auto& r : acpKnob_) refs_.push_back(&r);
   for (auto& r : acpVol_) refs_.push_back(&r);
   for (auto& r : acpPaKnob_) refs_.push_back(&r);
@@ -67,7 +64,8 @@ std::vector<std::string> Module::activate(const LoadedAircraft& aircraft) {
   std::vector<std::string> missing;
   for (DataRef* r : refs_)
     if (!r->resolve()) missing.emplace_back(r->name());
-  // The override dataref is looked up again on the next tick.
+  // Clear cached name so the volume override dataref is re-resolved on the
+  // next tick.
   overrideName_.clear();
   volOverrideRef_ = DataRef();
   reloadFiles();
@@ -85,7 +83,8 @@ void Module::reloadFiles() {
 }
 
 void Module::useOverrideRef(const std::string& name) {
-  // Looked up once per name, and again after an aircraft load.
+  // Cache lookup by name; activate() clears overrideName_ to re-resolve on
+  // aircraft reload.
   if (name == overrideName_) return;
   overrideName_ = name;
   volOverrideRef_ = name.empty() ? DataRef() : DataRef(overrideName_.c_str());
@@ -145,6 +144,16 @@ void Module::read(SimState& s) {
                               [](float v) { return std::fabs(v) > 0.01f; });
 
   s.pax = std::max(0, noPax_.getInt().value_or(0));
+  // Combine passenger count and cargo mass into one scalar for payload-change
+  // detection; only changes matter, not units (docs/VP_SPEC.md § 4.1a).
+  if (fwdCargo_.good() || aftCargo_.good()) {
+    float kg = 0;
+    for (const DataRef* c : {&fwdCargo_, &aftCargo_})
+      if (auto v = c->getFloat(); v && std::isfinite(*v) && *v > 0) kg += *v;
+    s.cargoKg = kg;
+  }
+  if (noPax_.good())
+    s.payload = static_cast<float>(s.pax) + std::max(0.0f, s.cargoKg);
   if (acVolts_.good()) {
     const std::vector<float> v = acVolts_.getArray(8);
     s.acPower = v.empty() || std::any_of(v.begin(), v.end(),
@@ -192,12 +201,13 @@ void Module::read(SimState& s) {
   s.flightNumber = flightNo_.getString(16);
   if (auto inh = satcomInhibit_.getInt()) s.satcom = *inh == 0;
 
-  // Cross-checks (VP_SPEC § 4.2).
+  // Cross-check cues (docs/VP_SPEC.md § 4.2).
   ecamPhase_ = ecam_.getInt().value_or(-1);
   qpacPhase_ = qpac_.getInt().value_or(-1);
   throttleMax_ = kUnknownLever;
   if (throttle_.good()) {
-    // One entry per lever; the highest of the first five covers every model.
+    // One entry per lever; checking entries 0-4 covers every ToLiss model
+    // (docs/aircraft/toliss.md § 3).
     for (float x : throttle_.getArray(5))
       if (std::isfinite(x)) throttleMax_ = std::max(throttleMax_, x);
   }
@@ -207,7 +217,7 @@ void Module::read(SimState& s) {
     s.groundSpoilers = groundSpoilersFromSd(sdSpoilers_.getArray(16));
   if (auto v = gearLever_.getInt()) s.gearLeverDown = *v != 0 ? 1 : 0;
 
-  // ToLiss's own sound mix (VP_SPEC § 4.5).
+  // ToLiss's own sound mix (docs/VP_SPEC.md § 4.5).
   volInternal_ = -1;
   if (auto v = volInternalRef_.getFloat(); v && std::isfinite(*v))
     volInternal_ = clamp01(*v);
