@@ -165,6 +165,8 @@ sbh/* datarefs ─► SimbriefSource ─► FlightPlanService ─► OFP check, 
 | Path | What |
 |---|---|
 | `Resources/plugins/Xnounce/{lin,win,mac}_x64/Xnounce.xpl` | the plugin, signature `nacelle.xnounce` |
+| `Resources/plugins/Xnounce/skunkcrafts_updater.cfg`, `changelog.txt` | shipped for the Skunkcrafts Updater (§ 6). The plugin never reads them |
+| `Resources/plugins/Xnounce/skunkcrafts/` | written by the Skunkcrafts Updater (the channel the user follows); not ours, never shipped |
 | `Resources/plugins/AirlinePacks/` | packs (user-installed), plus optional `liveries.ini` and `airlines.tsv`. The release zip ships it empty except for `PUT_YOUR_PACKS_HERE.txt`; only sub-folders are scanned, so loose files are ignored |
 | `<livery>/airlinepack.cfg` | optional per-livery mapping |
 | `Output/preferences/Xnounce.ini` | settings, written by the UI and self-documenting: every key has a comment above it (what it does, its values or range, its default) in the order of the Settings pages, so it can be edited in a text editor before X-Plane starts. Read once at start; `[general] reset = yes` restores the defaults then. Keys of other versions are kept at the end |
@@ -192,19 +194,26 @@ CMake builds everything from the repository root; the presets in `CMakePresets.j
 and CTest are the everyday commands (`DEVELOPING.md`). Third-party code is fetched at configure time at pinned
 versions (`cmake/XnDependencies.cmake`) and compiled in.
 
-`.github/workflows/build.yml` runs on every push, pull request and tag.
+`.github/workflows/build.yml` runs on every push to a branch and every pull request (pushing a tag runs nothing: CI
+makes the tags).
 
 | Job | Runner | Does |
 |---|---|---|
+| `version` | ubuntu-24.04 | reads the version (`tools/version.sh`) and decides whether this run releases: a push to `main`, not in a fork, whose version has no tag yet. Otherwise it logs a notice that the push only builds |
 | `linux` | ubuntu-22.04 (oldest glibc we support) | Release build with static libstdc++, all tests through CTest |
 | `windows` | windows-2022 | MSVC Release build, all tests through CTest |
 | `macos` | macos-15 | universal (x86_64 + arm64) Release build, checked with `lipo`, then all tests through CTest |
 | `sanitizers` | ubuntu-24.04 | the tests again under AddressSanitizer and UndefinedBehaviorSanitizer (`asan` preset) |
 | `format` | ubuntu-24.04 | `tools/format.sh --check` with clang-format 23 |
 | `apidocs` | ubuntu-24.04 | the API reference from the source comments (Doxygen), uploaded as the `apidocs` artifact |
-| `package` | ubuntu-22.04 | after the three builds: `tools/package.sh` assembles the install layout below. It is uploaded as the `Xnounce` artifact on every run, so testers can grab any build |
-| `release` | ubuntu-22.04 | tags only: creates a **draft** GitHub release with the zip, its checksum and the notes. The owner publishes it |
+| `package` | ubuntu-22.04 | after the three builds: `tools/package.sh` assembles the install layout below. It is uploaded as the `Xnounce` artifact on every run, so testers can grab any build, with its Skunkcrafts depot as the `updater` artifact |
+| `release` | ubuntu-22.04 | release runs only: creates the tag `v<version>` on the pushed commit and **publishes** the GitHub release with the zip, its checksum and the notes. A release candidate is a prerelease; a final release becomes the latest release |
+| `pages` | ubuntu-24.04 | release runs only: deploys GitHub Pages, the API reference and the Skunkcrafts depots (below) |
+| `wiki` | ubuntu-24.04 | final releases only: copies `docs/wiki/` to the repository's wiki, when that folder exists |
 
+- **Versions:** `project(Xnounce VERSION x.y.z)` in `CMakeLists.txt`, plus `XN_PRERELEASE` beside it: `rc.N` for a
+  release candidate, empty for the final release. The plugin reports `x.y.z-rc.N` or `x.y.z` (`XN_VERSION`), in
+  local builds too. `tools/version.sh` prints the same string for the scripts and CI.
 - **Test gate:** a release needs every job green, and the tests run on all three platforms. `xn_ui_tests` keeps
   assertions on in Release builds on every compiler (`-UNDEBUG`, also under MSVC). `tests/ui/test_ui.cpp` refuses to
   compile if `NDEBUG` is still defined, so the gate can't silently test nothing. The golden stories are compared
@@ -214,15 +223,37 @@ versions (`cmake/XnDependencies.cmake`) and compiled in.
   ```
   Xnounce/{lin_x64,win_x64,mac_x64}/Xnounce.xpl
   Xnounce/README.md, Xnounce/LICENSE, Xnounce/licenses/B612-OFL.txt
+  Xnounce/skunkcrafts_updater.cfg, Xnounce/changelog.txt
   AirlinePacks/PUT_YOUR_PACKS_HERE.txt
   ```
   The plugin is self-contained: fonts and the airline table are compiled in, so nothing else ships except the
-  font licence (B612, SIL OFL 1.1, which must travel with the font).
-- **Cutting a release:** bump `project(Xnounce VERSION x.y.z)` in `CMakeLists.txt`, add a `## x.y.z` section to
-  `CHANGELOG.md`, commit, then push the tag `vx.y.z`. `package` fails if the tag isn't `v` + the CMake version or if
-  the CHANGELOG section is missing. The release notes are that section followed by install steps, the zip's SHA-256
-  and a link to the tagged source (GPL-3.0). Re-running the workflow on the same tag replaces that tag's draft; a
-  published release is never changed (the job fails instead, so bump the version).
+  font licence (B612, SIL OFL 1.1, which must travel with the font) and the two Skunkcrafts files.
+- **Cutting a release:** set the version in `CMakeLists.txt` (the next `rc.N` while testing, an empty
+  `XN_PRERELEASE` for the final), make sure `CHANGELOG.md` has the `## x.y.z` section, commit and push `main`
+  (`tools/pusher.sh` does it: it formats, commits with a message made from the CHANGELOG or the changed files, says
+  whether the push releases, pushes and follows the run). CI
+  tags `vx.y.z-rc.N` or `vx.y.z` on that commit and publishes the release. `package` fails if the CHANGELOG section
+  is missing, and nothing is tagged then. The release notes are that section (after one line saying which release
+  candidate it is) followed by install steps, the zip's SHA-256 and a link to the tagged source (GPL-3.0). A push
+  whose version is already tagged only builds: bump the version to release again. Re-running a release run is safe:
+  a draft left by a failed attempt is replaced, a release published from the same commit is left alone, and a tag on
+  another commit fails the job.
+- **Skunkcrafts depots:** the Skunkcrafts Updater (updater.skunkcrafts.com) updates the `Xnounce` folder from a
+  *depot*: the folder's files plus `skunkcrafts_updater_whitelist.txt` (`path|crc32`, the CRC-32 as an unsigned
+  decimal), `skunkcrafts_updater_sizeslist.txt` (`path|bytes`) and `skunkcrafts_updater_blacklist.txt` (paths to
+  delete, empty so far). The lists are sorted ignoring case, end lines with LF and leave out the config, the lists
+  and dot files. `tools/skunkcrafts.py` writes the config and `changelog.txt` into the package and builds a depot
+  from a package. Two depots are served on GitHub Pages:
+  - `https://<owner>.github.io/<repo>/updater/main`: the latest final release, the channel "Main". It doesn't exist
+    until the first final release, and while it answers 404 the updater serves users on Main from Beta.
+  - `https://<owner>.github.io/<repo>/updater/beta`: the newest release, release candidate or final, the public
+    channel "Beta", which users pick in the updater's Channel list.
+
+  Every config, in the zip and in both depots, is the same apart from `version`: `module` is the main depot and
+  `channel.Beta|...` names the beta one, as the Skunkcrafts publishing guide requires. The updater compares versions
+  for equality only. A Pages deploy replaces the whole site, so `pages` rebuilds it each time: the API reference at
+  the root, Beta from this run's zip, Main from this run's zip on a final release or else from the latest final
+  release's zip on GitHub.
 - **macOS signing:** the Mac build is not notarized; only the linker's ad-hoc signature is present. The notes and the
   README give the `xattr` command that clears the download quarantine.
 

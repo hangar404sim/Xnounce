@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 project(Xnounce VERSION 1.0.0 LANGUAGES C CXX)
+# The release candidate of the version above ("rc.N"), empty for the final release. A push to main whose version
+# has no tag yet is tagged and released by CI (docs/ARCHITECTURE.md § 6). tools/version.sh reads both lines.
+set(XN_PRERELEASE "rc.6")
 
 # Xnounce: automatic cabin announcements from Fenix-format Airline Packs.
 #
@@ -29,9 +32,13 @@ endif()
 option(XN_BUILD_TESTS "Build the unit tests and the headless UI test" ON)
 option(XN_STATIC_RUNTIME "Linux: link libstdc++/libgcc statically (release builds)" OFF)
 option(XN_PANEL_GRAPHICS "Render via Panel Graphics on XP 12.4.4+ (dynamic, OpenGL fallback)" ON)
-# CI populates this via tools/version_suffix.sh from release-candidate tags (vX.Y.Z-rc.N).
-set(XN_VERSION_SUFFIX "" CACHE STRING "Appended to the version the plugin reports, for example -rc.1")
-set(XN_VERSION "${PROJECT_VERSION}${XN_VERSION_SUFFIX}")
+if(XN_PRERELEASE STREQUAL "")
+    set(XN_VERSION "${PROJECT_VERSION}")
+elseif(XN_PRERELEASE MATCHES "^rc\\.[1-9][0-9]*$")
+    set(XN_VERSION "${PROJECT_VERSION}-${XN_PRERELEASE}")
+else()
+    message(FATAL_ERROR "XN_PRERELEASE must be empty or rc.N (N from 1), not \"${XN_PRERELEASE}\"")
+endif()
 set(XN_SANITIZE "" CACHE STRING "Sanitizers for a test build, for example: address,undefined")
 set(XN_LOCAL_DATA "" CACHE PATH
     "Folder with local test data (packs/, traces/, golden/). Empty: the tests that need it skip")

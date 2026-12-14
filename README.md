@@ -82,6 +82,11 @@ after-takeoff and descent calls, and deboarding.
 
 **Updating:** replace the `Xnounce` folder. Settings are kept.
 
+**Updating with the [Skunkcrafts Updater](https://updater.skunkcrafts.com/)** (version 4.2.3 or newer): once
+Xnounce 1.0.0-rc.6 or newer is installed, the updater lists it and keeps it up to date. Final releases come on the
+Main channel. Release candidates come on the Beta channel: pick Beta in the updater's Channel list to test them, and
+Main to go back. Until 1.0.0 is out, Main follows Beta by itself.
+
 **Coming from FXAnnounce (0.3.1 or older)?** Xnounce is the same plugin under its new name. Delete the old
 `FXAnnounce` folder from `Resources/plugins/` and copy `Xnounce` in. Your settings are carried over on the first
 start, and key bindings to the old `fxannounce/...` commands keep working.
@@ -210,8 +215,8 @@ cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
 ```
-The plugin is written to `build/dev/Xnounce/<platform>/Xnounce.xpl`. Releases are built by CI from a version
-tag (`docs/ARCHITECTURE.md` § 6). Developers: start with `docs/DEVELOPING.md`. `docs/` also has the behaviour
+The plugin is written to `build/dev/Xnounce/<platform>/Xnounce.xpl`. Releases are built, tagged and published by CI
+when a new version reaches `main` (`docs/ARCHITECTURE.md` § 6). Developers: start with `docs/DEVELOPING.md`. `docs/` also has the behaviour
 spec (`VP_SPEC.md`), the design (`ARCHITECTURE.md`), one document per aircraft (`aircraft/`), how to add an
 aircraft (`ADDING_AN_AIRCRAFT.md`) and the in-sim checklist (`ACCEPTANCE.md`). The pictures in this README are drawn
 from the window's own code, not taken in the simulator: `xn_shots` renders every tab (configure with

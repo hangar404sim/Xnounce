@@ -131,6 +131,13 @@ tested.
 - The panels are flat and square in the theme's colours instead of black cards.
 - With Show log on, the Log tab shows how long the window and its data take per frame.
 
+### Updating with the Skunkcrafts Updater
+- **The Skunkcrafts Updater can keep Xnounce up to date** (updater version 4.2.3 or newer), so you no longer need to
+  download each version from GitHub. Final releases come on the Main channel, release candidates on the Beta
+  channel: pick Beta in the updater's Channel list to test them. Until 1.0.0 is out, Main follows Beta by itself.
+  It works from 1.0.0-rc.6: install that one from GitHub, and the updater takes it from there.
+- Release candidates and releases now appear on GitHub as soon as they are built.
+
 ### FXAnnounce is now Xnounce
 - **New name.** The plugin, its folder, its menu, its commands and its files are now called Xnounce.
 - **Updating from FXAnnounce:** delete the `FXAnnounce` folder from `X-Plane 12/Resources/plugins/` and copy the

@@ -20,12 +20,14 @@ docs. The owner tests in X-Plane, reviews, commits and publishes.
    aircraft follows `docs/ADDING_AN_AIRCRAFT.md`.
 5. **Behaviour is guarded by golden stories** (`docs/DEVELOPING.md` § 3). A refactor must leave them identical. Only
    rewrite them (`XN_UPDATE_GOLDEN=1`) for a change of behaviour the owner asked for, and show the diff.
-6. **Versioning:** semver in `CMakeLists.txt` (`project(Xnounce VERSION ...)`). Bump it with every change under `src/`
-   or `data/`. `CHANGELOG.md` has a `## x.y.z` section for every version the owner releases on GitHub, test builds
-   included (the owner tests only from GitHub releases), in user-facing words: it becomes the release notes, and a
-   tag without its section is refused. Releases come from pushing tag `vx.y.z`, or `vx.y.z-rc.N` for a release
-   candidate (a prerelease that uses the `x.y.z` section; 1.0.0 is tested this way) (`docs/ARCHITECTURE.md` § 6);
-   the owner tags and publishes, never an agent.
+6. **Versioning:** semver in `CMakeLists.txt`: `project(Xnounce VERSION x.y.z)` plus `XN_PRERELEASE` (`rc.N` for a
+   release candidate, empty for the final release). Bump it with every change under `src/` or `data/` (while a
+   version is tested, that means the next `rc.N`). `CHANGELOG.md` has a `## x.y.z` section for every version the
+   owner releases on GitHub, test builds included (the owner tests only from GitHub releases), in user-facing words:
+   it becomes the release notes, and a release without its section is refused. A push to `main` whose version has no
+   tag yet is a release: CI tags `vx.y.z` or `vx.y.z-rc.N` (a prerelease that uses the `x.y.z` section; 1.0.0 is
+   tested this way), publishes it and updates the Skunkcrafts depots (`docs/ARCHITECTURE.md` § 6). The owner pushes,
+   never an agent.
 7. **Build and tests:** `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`. Format with
    `tools/format.sh`. Follow the comment guidelines in `docs/DEVELOPING.md` § 5.
 8. **Local data stays local.** Airline Packs, recorded flights and other third-party or personal files live outside
@@ -33,5 +35,5 @@ docs. The owner tests in X-Plane, reviews, commits and publishes.
    files at a local folder.
 9. **Never write into the X-Plane install** (`/mnt/data/X-Plane 12`) or an aircraft's folder without the owner's
    explicit OK. Read-only inspection is fine.
-10. **Never commit, tag or push.** The owner does.
+10. **Never commit, tag or push**, and never run `tools/pusher.sh`. The owner does.
 11. In-sim acceptance (`docs/ACCEPTANCE.md`) is the owner's job. Never mark it passed yourself.

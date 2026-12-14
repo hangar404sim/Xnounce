@@ -137,10 +137,11 @@ A-100 on the LevelUp 737-800 (A-95 on the Zibo as well), A-101 on the ToLiss. Fl
 | A-106 | During an announcement or the boarding music, open X-Plane's replay, scrub, then leave it | `Xnounce.log` says "replay: Xnounce sleeps until it ends" and "replay ended"; nothing plays or is decided during the replay (no SimBrief "en route"/"arrived" lines, no "cabin crew:" lines); the sound resumes where it stopped |
 | A-107 | 737 with Cabin crew: cabin lights on, change the lights on the EFB in cruise | The log says "cabin lights changed by you or another plugin"; the Zibo / LevelUp page says the lights are left alone until the next stage |
 
-## 1.0.0-rc.5
-Install the `Xnounce-1.0.0-rc.5.zip` prerelease from GitHub. Recorder and Show log on. A SimBrief OFP for the flight
-(simbrief_hub), the X-Plane clock on the flight's time. A-108 to A-123, A-126 and A-127 on the LevelUp 737 (A-110 on the Zibo as well),
-A-124 on the ToLiss A320 or A321.
+## 1.0.0-rc.6
+rc.5 was tagged but never released; its checks moved here. Install the `Xnounce-1.0.0-rc.6.zip` prerelease from
+GitHub. Recorder and Show log on. A SimBrief OFP for the flight (simbrief_hub), the X-Plane clock on the flight's
+time. A-108 to A-123, A-126 and A-127 on the LevelUp 737 (A-110 on the Zibo as well), A-124 on the ToLiss A320 or
+A321. A-128 to A-131 need the Skunkcrafts Updater 4.2.3 or newer, with X-Plane closed.
 
 | # | Check | Expected |
 |---|---|---|
@@ -164,3 +165,7 @@ A-124 on the ToLiss A320 or A321.
 | A-125 | Send the traces and `Xnounce.log` | The trace has `payload`, `cargo_kg` and `music` columns |
 | A-126 | 737 without Airside: NO SMOKING twice to start boarding, then activate Airside Services | "the aircraft's turnaround service runs: boarding follows it" in the log; no doors-close time in Status; BoardingComplete when the tablet reports the aircraft loaded, however long that takes |
 | A-127 | The AAL pack (its music is 30 min long): board with it | The music plays (rc.4 skipped it). Packs tab → Boarding music shows the track, not "skipped" |
+| A-128 | The release run on GitHub | `v1.0.0-rc.6` was tagged by CI and published as a prerelease, with no draft step. `https://nacelle-sim.github.io/Xnounce/updater/beta/skunkcrafts_updater.cfg` opens and reads `version\|1.0.0-rc.6`; `.../updater/main/skunkcrafts_updater.cfg` answers 404 |
+| A-129 | Open the Skunkcrafts Updater with rc.6 installed from the zip | Xnounce is listed and up to date; the status bar says Main is served from the public beta while there is no release |
+| A-130 | Pick Beta in Xnounce's Channel list, then Main again | Both up to date; the Changelog tab shows 1.0.0-rc.6 (installed) and the older versions |
+| A-131 | Delete `Xnounce/README.md`, check again in the updater, then update | "1 file missing or changed"; the update puts it back and Xnounce is up to date |

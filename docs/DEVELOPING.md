@@ -117,14 +117,22 @@ that flight?". Use it for bug reports and to design the triggers of a new aircra
   `build/apidocs/html/index.html`. CI uploads it as the `apidocs` artifact of every run.
 - **Spec before code:** a change of behaviour starts in `VP_SPEC.md`, a change of structure in `ARCHITECTURE.md`, a new
   dataref in the aircraft's document.
-- **Versions:** the version is `project(Xnounce VERSION ...)` in `CMakeLists.txt`. `CHANGELOG.md` has one section per
-  version released on GitHub (test builds too), in the words of its release notes; a tag without its section is
-  refused. A release candidate is tagged `vX.Y.Z-rc.N`: it uses the `X.Y.Z` section, its build reports
-  "X.Y.Z-rc.N", and its release is marked as a prerelease.
+- **Versions:** the version is `project(Xnounce VERSION X.Y.Z)` in `CMakeLists.txt` plus `XN_PRERELEASE` beside it
+  (`rc.N` for a release candidate, empty for the final release); `tools/version.sh` prints it. `CHANGELOG.md` has one
+  section per version released on GitHub (test builds too), in the words of its release notes; a release without its
+  section is refused. A release candidate `X.Y.Z-rc.N` uses the `X.Y.Z` section, its build reports "X.Y.Z-rc.N", and
+  its release is a prerelease.
 
 ## 6. Continuous integration
 `.github/workflows/build.yml` builds and tests on Linux, Windows and macOS, runs the sanitizers, the format check and
-the API reference, and packages a zip on every push (`ARCHITECTURE.md` § 6). Pushing a tag `vx.y.z` (or
-`vx.y.z-rc.N`) makes a draft release; the owner publishes it. A final tag also publishes the API reference to GitHub
-Pages and copies `docs/wiki/` to the repository's wiki (one-time setup: Settings → Pages → Source "GitHub Actions",
-and one wiki page created by hand).
+the API reference, and packages a zip and its Skunkcrafts depot on every push (`ARCHITECTURE.md` § 6). A push to
+`main` whose version has no tag yet is a release: when every job is green, CI tags `vX.Y.Z[-rc.N]` on that commit,
+publishes the GitHub release (a prerelease for a release candidate) and deploys GitHub Pages: the API reference and
+the Skunkcrafts depots (`updater/main` for final releases, `updater/beta` for every release). A final release also
+copies `docs/wiki/` to the repository's wiki. Any other push only builds. Pushing a tag yourself does nothing.
+
+`tools/pusher.sh` is the owner's way to push: it runs `tools/format.sh` and a whitespace check, commits everything
+(with your message, or one made from what the commit adds to `CHANGELOG.md`, else from the files it changes), says
+whether CI will release or only build, pushes and watches the run (`-y` skips its question; it needs `gh`).
+
+One-time setup: Settings → Pages → Source "GitHub Actions", and one wiki page created by hand.

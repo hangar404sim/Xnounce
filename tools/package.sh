@@ -4,12 +4,12 @@
 #   tools/package.sh <in-dir> <out-dir> [tag]
 #
 # <in-dir> holds lin_x64/Xnounce.xpl, win_x64/Xnounce.xpl and mac_x64/Xnounce.xpl (the layout of the CI
-# build artifacts). With a tag (vX.Y.Z, or vX.Y.Z-rc.N for a release candidate) it checks the tag against
-# CMakeLists.txt and requires a CHANGELOG.md section for X.Y.Z; without one it makes a dev package. Output in
+# build artifacts). With a tag, which must be v + tools/version.sh (vX.Y.Z, or vX.Y.Z-rc.N for a release
+# candidate), it requires a CHANGELOG.md section for X.Y.Z; without one it makes a dev package. Output in
 # <out-dir>:
-#   stage/                         Xnounce/ and AirlinePacks/, ready to copy into Resources/plugins/
-#   Xnounce-<ver>[-rc.N].zip(.sha256)  the download
-#   release-notes.md               the GitHub release body
+#   stage/                           Xnounce/ and AirlinePacks/, ready to copy into Resources/plugins/
+#   Xnounce-<version>.zip(.sha256)   the download
+#   release-notes.md                 the GitHub release body
 set -euo pipefail
 
 die() { echo "package.sh: $*" >&2; exit 1; }
@@ -20,41 +20,36 @@ out_dir=$2
 tag=${3:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
 
-version=$(sed -n 's/^project(Xnounce VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
-[ -n "$version" ] || die "no project(Xnounce VERSION ...) in CMakeLists.txt"
+version=$("$root/tools/version.sh")
+base=$("$root/tools/version.sh" --base)
 
-# Extract CHANGELOG.md's "## <version>" section; sed strips leading blank
+# Extract CHANGELOG.md's "## <base>" section; sed strips leading blank
 # lines and $(...) strips trailing ones.
-changes=$(awk -v v="$version" '
+changes=$(awk -v v="$base" '
     /^## / { if (found) exit; found = ($2 == v); next }
     found' "$root/CHANGELOG.md" | sed -e '/./,$!d')
 
 if [ -n "$tag" ]; then
-    rc=""
-    case "$tag" in
-        "v$version-rc."*)
-            rc=${tag#"v$version-rc."}
-            [[ $rc =~ ^[1-9][0-9]*$ ]] || die "tag $tag: the release candidate number must be 1 or more"
-            ;;
-    esac
-    if [ -z "$rc" ]; then
-        [ "$tag" = "v$version" ] ||
-            die "tag $tag doesn't match the CMakeLists.txt version $version (expected v$version or v$version-rc.N)"
-    fi
-    [ -n "$changes" ] || die "CHANGELOG.md has no '## $version' section"
-    if [ -n "$rc" ]; then
-        name="Xnounce-$version-rc.$rc"
-        changes="Release candidate $rc of Xnounce $version, for testing. What's in $version so far:
+    [ "$tag" = "v$version" ] || die "tag $tag doesn't match the CMakeLists.txt version $version (expected v$version)"
+    [ -n "$changes" ] || die "CHANGELOG.md has no '## $base' section"
+    name="Xnounce-$version"
+    if [ "$version" != "$base" ]; then
+        changes="Release candidate ${version#"$base-rc."} of Xnounce $base, for testing. What's in $base so far:
 
 $changes"
-    else
-        name="Xnounce-$version"
     fi
 else
     sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo local)
-    name="Xnounce-$version-dev.$sha"
-    [ -n "$changes" ] || changes="Development build of $version (not a release)."
+    version="$version-dev.$sha"
+    name="Xnounce-$version"
+    [ -n "$changes" ] || changes="Development build of $base (not a release)."
 fi
+
+repo=${GITHUB_REPOSITORY:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##')}
+[[ $repo == */* ]] || die "can't tell the GitHub repository (owner/name): set GITHUB_REPOSITORY"
+# The Skunkcrafts depots, on the repository's GitHub Pages site.
+owner=${repo%%/*}
+updater_url="https://${owner,,}.github.io/${repo#*/}/updater"
 
 rm -rf "$out_dir"
 stage="$out_dir/stage"
@@ -67,6 +62,9 @@ cp "$root/README.md" "$root/LICENSE" "$stage/Xnounce/"
 # The B612 fonts are compiled in; the SIL OFL requires their licence to travel with them.
 mkdir -p "$stage/Xnounce/licenses"
 cp "$root/fonts/OFL.txt" "$stage/Xnounce/licenses/B612-OFL.txt"
+# skunkcrafts_updater.cfg and changelog.txt, so the updater knows a copy installed from the zip.
+python3 -I "$root/tools/skunkcrafts.py" package "$stage/Xnounce" --version "$version" --base-url "$updater_url" \
+    --changelog "$root/CHANGELOG.md"
 
 mkdir -p "$stage/AirlinePacks"
 cat > "$stage/AirlinePacks/PUT_YOUR_PACKS_HERE.txt" <<'EOF'
@@ -90,7 +88,6 @@ EOF
 (cd "$out_dir" && sha256sum "$name.zip" > "$name.zip.sha256")
 hash=$(cut -d' ' -f1 "$out_dir/$name.zip.sha256")
 
-repo=${GITHUB_REPOSITORY:-$(git -C "$root" remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##')}
 ref=${tag:-$(git -C "$root" rev-parse HEAD 2>/dev/null || echo main)}
 
 cat > "$out_dir/release-notes.md" <<EOF
@@ -106,6 +103,9 @@ $changes
 **Updating:** replace the \`Xnounce\` folder. Your settings in \`Output/preferences/Xnounce.ini\` are kept.
 Coming from FXAnnounce (0.3.1 or older): delete the old \`FXAnnounce\` folder and copy \`Xnounce\` in. Your settings
 and key bindings carry over.
+
+**Skunkcrafts Updater** (4.2.3 or newer): once this version is installed, the updater keeps Xnounce up to date.
+Final releases come on the Main channel, release candidates on the Beta channel (pick it in the Channel list).
 
 **macOS:** the plugin isn't notarized by Apple. If X-Plane reports that Xnounce can't be opened or verified,
 run this once in Terminal (adjust the path to your X-Plane folder), then restart X-Plane:

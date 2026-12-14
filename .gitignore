@@ -7,6 +7,8 @@ CMakeUserPresets.json
 
 # Editor and tool caches
 .cache/
+*.kate-swp
+*.swp
 
 # Flight traces written by the recorder
 *.xntrace.csv
