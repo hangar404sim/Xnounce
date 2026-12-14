@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/camera.h`; the interface is documented there.
 #include "core/camera.h"
 
 #include <cmath>

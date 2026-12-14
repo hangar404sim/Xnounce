@@ -1,45 +1,46 @@
 # advance: boarding straight to BoardingComplete, then timers
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    30.50  note   boarding started (doors open), complete in 22:37
-    30.50  out    music on
-    30.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-    30.50  next   BoardingWelcome in 0:39 | BoardingComplete in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    70.50  out    play BoardingWelcome
-    70.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
-    70.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now BoardingWelcome
-    70.50  next   BoardingWelcome in 5:07 | BoardingComplete in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-    78.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
-    78.50  state  Boarding | PreFlight | boarding 30.50..1388.05 | attempt 1 | now -
-    78.50  next   BoardingWelcome in 4:59 | BoardingComplete in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   105.50  note   boarding complete (advanced)
-   105.50  out    music off
-   105.50  out    play BoardingComplete
-   105.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
-   105.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
-   105.50  next   ArmDoors on beacon, pushback or engine start
-   113.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
-   113.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-   113.50  next   ArmDoors on beacon, pushback or engine start
-   120.50  out    play ArmDoors
-   120.50  event  ArmDoors playing: ArmDoors @z-1/l43200
-   120.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
-   120.50  next   -
-   128.50  event  ArmDoors played: ArmDoors @z-1/l43200
-   128.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-   128.50  next   PreSafetyBriefing when the aircraft moves (pushback or taxi)
-   140.50  out    play PreSafetyBriefing
-   140.50  event  PreSafetyBriefing playing: PreSafetyBriefing @z-1/l43200
-   140.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now PreSafetyBriefing
-   140.50  next   SafetyBriefing now
-   145.50  out    stop
-   145.50  event  PreSafetyBriefing stopped: skipped @z-1/l43200
-   145.50  out    play SafetyBriefing
-   145.50  event  SafetyBriefing playing: SafetyBriefing @z-1/l43200
-   145.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now SafetyBriefing
-   145.50  next   -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    48.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    48.50  out    music on
+    48.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    48.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    88.50  out    play BoardingWelcome
+    88.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    88.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now BoardingWelcome
+    88.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    96.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+    96.50  state  Boarding | PreFlight | boarding 48.50..1406.05 | attempt 1 | now -
+    96.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   109.50  note   boarding complete (advanced)
+   109.50  out    music off
+   109.50  out    play BoardingComplete
+   109.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+   109.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+   109.50  next   ArmDoors on beacon, pushback or engine start
+   117.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+   117.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+   117.50  next   ArmDoors on beacon, pushback or engine start
+   124.50  out    play ArmDoors
+   124.50  event  ArmDoors playing: ArmDoors @z-1/l43200
+   124.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
+   124.50  next   -
+   132.50  event  ArmDoors played: ArmDoors @z-1/l43200
+   132.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+   132.50  next   PreSafetyBriefing when the aircraft moves (pushback or taxi)
+   144.50  out    play PreSafetyBriefing
+   144.50  event  PreSafetyBriefing playing: PreSafetyBriefing @z-1/l43200
+   144.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now PreSafetyBriefing
+   144.50  next   SafetyBriefing now
+   149.50  out    stop
+   149.50  event  PreSafetyBriefing stopped: skipped @z-1/l43200
+   149.50  out    play SafetyBriefing
+   149.50  event  SafetyBriefing playing: SafetyBriefing @z-1/l43200
+   149.50  state  Safety briefing | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now SafetyBriefing
+   149.50  next   -
 --- log ---
-INFO  purser: boarding started (doors open), complete in 22:37
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: boarding complete (advanced)
 INFO  purser: BoardingComplete playing: BoardingComplete

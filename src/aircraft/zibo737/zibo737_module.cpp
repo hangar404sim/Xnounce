@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_module.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_module.h"
 
 #include <XPLMUtilities.h>
@@ -36,23 +33,51 @@ std::string fmt(const char* f, double v) {
 }  // namespace
 
 Module::Module(const Options& options) : options_(options) {
-  refs_ = {&flightPhase_,     &airGround_,  &apTakeoff_,      &n1Mode_,
-           &throttle_,        &landed_,     &seatbeltLight_,  &seatbeltSwitch_,
-           &noSmokingSwitch_, &gearHandle_, &landRetL_,       &landRetR_,
-           &landFixL_,        &landFixR_,   &positionLight_,  &parkBrake_,
-           &chocks_,          &seats_,      &bus1_,           &bus2_,
-           &genOff1_,         &genOff2_,    &apuBus1_,        &apuBus2_,
-           &paxOxy_,          &o2Failure_,  &cabinAlt_,       &cockpitDoor_,
-           &cruiseAlt_,       &autoFlight_, &msgPlaying_,     &cabinReady_,
-           &paxLighting_,     &callLight_,  &noSmokingOption_};
+  refs_ = {&flightPhase_,
+           &airGround_,
+           &apTakeoff_,
+           &n1Mode_,
+           &throttle_,
+           &landed_,
+           &seatbeltLight_,
+           &seatbeltSwitch_,
+           &noSmokingSwitch_,
+           &gearHandle_,
+           &landRetL_,
+           &landRetR_,
+           &landFixL_,
+           &landFixR_,
+           &positionLight_,
+           &parkBrake_,
+           &chocks_,
+           &seats_,
+           &bus1_,
+           &bus2_,
+           &genOff1_,
+           &genOff2_,
+           &apuBus1_,
+           &apuBus2_,
+           &paxOxy_,
+           &o2Failure_,
+           &cabinAlt_,
+           &cockpitDoor_,
+           &cruiseAlt_,
+           &autoFlight_,
+           &msgPlaying_,
+           &cabinReady_,
+           &paxLighting_,
+           &callLight_,
+           &noSmokingOption_,
+           &cargo1_,
+           &cargo2_};
   for (auto& r : doors_) refs_.push_back(&r);
   for (auto& r : zones_) refs_.push_back(&r);
   for (auto& r : micPa_) refs_.push_back(&r);
 }
 
 Recognition Module::recognise(const LoadedAircraft& aircraft) {
-  // The Zibo FMC publishes its flight phase here; Laminar's own 737-800 uses
-  // X-Plane's FMS and has no such dataref (seen on the LevelUp, 2026-11-11).
+  // Created by the Zibo FMS script; Laminar's default 737-800 uses X-Plane's
+  // built-in FMS and lacks this dataref.
   DataRef marker("laminar/B738/FMS/flight_phase");
   return classify(aircraft, marker.resolve());
 }
@@ -118,13 +143,16 @@ void Module::read(SimState& s) {
       if (std::isfinite(x) && x > 0) pax += static_cast<int>(std::lround(x));
   }
   r.pax = anyZone ? pax : -1;
+  if (cargo1_.good()) r.cargo1 = std::max(0.0f, ratio(cargo1_));
+  if (cargo2_.good()) r.cargo2 = std::max(0.0f, ratio(cargo2_));
   if (seats_.good())
     for (float x : seats_.getArray(8))
       if (std::isfinite(x) && x > 0)
         r.seats += static_cast<int>(std::lround(x));
   r.bus1 = whole(bus1_) >= 0 ? (whole(bus1_) > 0 ? 1 : 0) : -1;
   r.bus2 = whole(bus2_) >= 0 ? (whole(bus2_) > 0 ? 1 : 0) : -1;
-  // The LevelUp's GEN OFF BUS lights read 0.05 when lit (Run1(XN)).
+  // LevelUp's GEN OFF BUS annunciators report brightness and read as low as
+  // 0.05 when lit with dimmed panel lighting, so use annunciatorLit().
   r.genOff1 = genOff1_.good() ? annunciatorLit(ratio(genOff1_)) : -1;
   r.genOff2 = genOff2_.good() ? annunciatorLit(ratio(genOff2_)) : -1;
   r.apuBus1 = whole(apuBus1_) >= 0 ? (ratio(apuBus1_) > 0.5f ? 1 : 0) : -1;
@@ -139,11 +167,11 @@ void Module::read(SimState& s) {
 
   signals_.setTakeoffLever(options_.takeoffLever);
   signals_.apply(r, s);
-  // A captain's message, or a crew announcement that isn't silenced, holds
-  // the next announcement too (VP_SPEC § 4.7).
+  // Captain messages and unsilenced crew announcements hold the next Xnounce
+  // announcement (docs/VP_SPEC.md § 4.7).
   if (actions_.aircraftSpeaking()) s.aircraftPaPlaying = 1;
-  // The EFB's Airside Services, which the purser follows when it runs
-  // (VP_SPEC § 4.1c).
+  // Follow the EFB's Airside Services turnaround when active
+  // (docs/VP_SPEC.md § 4.1c).
   airside_.update(whole(autoFlight_), r.noSmokingSwitch,
                   whole(noSmokingOption_), r.pax, s.svc);
   const std::string note = airside_.takeNote();
@@ -158,7 +186,7 @@ std::string Module::chimeSound() const {
 }
 
 AircraftType Module::type(const SimState&) const {
-  return makeType(model_, options_, raw_.seats);
+  return makeType(model_, options_);
 }
 
 std::vector<ObservedCommand> Module::observedCommands() const {

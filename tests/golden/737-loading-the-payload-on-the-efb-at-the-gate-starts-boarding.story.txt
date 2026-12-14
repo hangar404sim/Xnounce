@@ -1,0 +1,10 @@
+# 737: loading the payload on the EFB at the gate starts boarding
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the EFB, or NO SMOKING (CHIME) flicked twice
+    75.50  note   boarding started (payload change on the EFB), loaded in 19:11
+    75.50  out    music on
+    75.50  state  Boarding | PreFlight | boarding 75.50..1226.70 | attempt 1 | now -
+    75.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 19:11 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+--- log ---
+INFO  purser: payload changed at the gate (now 162.0)
+INFO  purser: boarding started (payload change on the EFB), loaded in 19:11

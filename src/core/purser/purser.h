@@ -1,11 +1,13 @@
 /// @file
-/// The Virtual Purser: decides when each announcement plays (VP_SPEC § 4).
+/// The Virtual Purser: decides when each announcement plays
+/// (docs/VP_SPEC.md § 4).
 ///
-/// The purser reads one `SimState` per tick and tells a `PurserOutput` what to
-/// play. It never touches X-Plane or the audio system itself, so the tests and
-/// `xn_replay` run whole flights through it with a pretend player. The
-/// implementation is split by stage of the flight: boarding.cpp,
-/// departure.cpp, signals.cpp, flight.cpp, arrival.cpp, queue.cpp, labels.cpp.
+/// The purser reads one `SimState` per tick and drives a `PurserOutput`. It
+/// never touches X-Plane or the audio system directly, so tests and
+/// `xn_replay` can run full flights through it with a fake player. The
+/// implementation is split by flight stage across boarding.cpp,
+/// departure.cpp, signals.cpp, flight.cpp, arrival.cpp, queue.cpp, and
+/// labels.cpp.
 #pragma once
 
 #include <algorithm>
@@ -19,35 +21,61 @@
 
 #include "core/aircraft_type.h"
 #include "core/announcement.h"
+#include "core/purser/payload_watch.h"
 #include "core/settings.h"
 #include "core/sim_state.h"
 #include "core/simbrief.h"
 
 namespace xn {
 
-/// What the purser asks of the audio side. The plugin's `Player` implements it;
-/// the tests use a stand-in (`replay::StoryPlayer`).
+/// Boarding lifecycle stage (docs/VP_SPEC.md § 4.1a-c).
+enum class BoardingStage {
+  Idle,
+  Loading,  ///< Passengers, fuel, or cargo are still loading.
+  /// Everyone is aboard; holding until the ETD doors-close time
+  /// (docs/VP_SPEC.md § 4.1b).
+  Waiting,
+  Complete
+};
+
+/// Estimated loading durations in seconds: `total` is the longest of `pax`,
+/// `refuel`, and `cargo`, floored at `Settings::boardingMinS`
+/// (docs/VP_SPEC.md § 4.1b).
+struct LoadingEstimate {
+  double pax = 0, refuel = 0, cargo = 0, total = 0;
+};
+/// Computes the loading estimate in seconds (docs/VP_SPEC.md § 4.1b).
+/// `jitter` (typically 1 +/- 15%) scales only the passenger component.
+LoadingEstimate estimateLoading(int pax, double typeFactor, double jitter,
+                                double fuelToLoadKg, double cargoKg,
+                                const Settings& set);
+
+/// Audio sink driven by `Purser`. Implemented by `Player` in the plugin and
+/// `replay::StoryPlayer` in tests and `xn_replay`.
 class PurserOutput {
  public:
   virtual ~PurserOutput() = default;
-  /// Starts an announcement. Returns the label of the file that plays, or
-  /// nothing when the pack has no eligible file (as in Fenix, the
-  /// announcement is then skipped).
+  /// Starts an announcement and returns the chosen file label, or `nullopt`
+  /// when the pack has no eligible file (the announcement is then skipped).
   virtual std::optional<std::string> play(AnnType type, CallContext ctx,
                                           bool interphone) = 0;
   virtual bool playing() const = 0;
   virtual void stop() = 0;
-  /// Sounds the cockpit call buzzer (VP_SPEC § 4.3).
+  /// Sounds the cockpit interphone call buzzer or chime (docs/VP_SPEC.md
+  /// § 4.3).
   virtual void chime() = 0;
-  /// Boarding music on or off. The player pauses the music under
-  /// announcements by itself.
+  /// Toggles boarding music; the player pauses it under announcements itself.
   virtual void setMusic(bool on) = 0;
-  /// The mode of the file that would play, or nothing when no file is
-  /// eligible. A file in Interphone mode goes through the cabin call.
+  /// True while the player still has music active. The player can drop music
+  /// on its own (e.g. sound-bank reload or pack rescan), prompting the purser
+  /// to re-enable it.
+  virtual bool musicOn() const = 0;
+  /// Returns the delivery mode of the file that would play, or `nullopt` when
+  /// none is eligible. `Mode::Interphone` routes through the cabin call.
   virtual std::optional<Mode> peek(AnnType type, CallContext ctx) const = 0;
 };
 
-/// What became of an announcement, as the timeline shows it.
+/// Disposition of an announcement on the timeline.
 enum class Outcome {
   Queued,
   Playing,
@@ -58,160 +86,169 @@ enum class Outcome {
   Disabled,
   Stopped,
   Unanswered,
-  /// Dropped after the AC power had been off for 3 s; counts as played
-  /// (VP_SPEC § 4.6, D-13).
+  /// Dropped after AC power is lost for 3 s; treated as completed and not
+  /// repeated (docs/VP_SPEC.md § 4.6, D-13).
   PowerLost
 };
-/// The outcome in words: "played", "no sound in pack"...
 const char* outcomeName(Outcome o);
 
-/// One announcement on the timeline.
+/// Record of one announcement event on the timeline and flight trace.
 struct TimelineRow {
-  double t = 0;
+  double t = 0;  ///< Purser clock in seconds.
   AnnType type = AnnType::BoardingWelcome;
   CallContext context = CallContext::Any;
   Outcome outcome = Outcome::Queued;
-  std::string detail;   ///< The file that played, or why it didn't.
-  double zuluSec = -1;  ///< UTC seconds since midnight, or -1 when unknown.
-  double localSec = -1;
+  std::string detail;    ///< Chosen file label, or reason it did not play.
+  double zuluSec = -1;   ///< UTC seconds since midnight, or -1 when unknown.
+  double localSec = -1;  ///< Local seconds since midnight, or -1 when unknown.
 };
 
-/// An entry of the "coming up" list: an announcement, or a milestone such as
-/// "Boarding at 12:39Z".
+/// Entry in the "coming up" list: either an announcement (`type` set) or a
+/// milestone (`type` empty, text in `what`, e.g. "Start boarding by 12:39Z").
 struct PendingItem {
   std::optional<AnnType> type;
   CallContext context = CallContext::Any;
   std::string what;
   std::string note;
-  double inSec = -1;  ///< Seconds until it is due, or -1 when it waits for
-                      ///< `condition`.
+  double inSec = -1;  ///< Seconds until due, or -1 when waiting on `condition`.
   std::string condition;
 };
 
-/// How far the cabin crew's work has come this flight. The cabin crew's
-/// actions in the aircraft follow it (VP_SPEC § 4.7); the purser itself
-/// never reads it.
+/// Flight-progress snapshot published for aircraft cabin actions
+/// (docs/VP_SPEC.md § 4.7); the purser never reads it back. Each flag latches
+/// when its stage is reached or its announcement is queued.
 struct CabinStage {
-  bool boarding = false;          ///< Boarding has started.
-  bool boardingComplete = false;  ///< BoardingComplete was called.
-  bool doorsArmed = false;        ///< ArmDoors was called.
-  /// The cabin check before takeoff is done: CabinSecured (takeoff) follows.
+  bool boarding = false;
+  bool boardingComplete = false;
+  bool doorsArmed = false;
   bool securedForTakeoff = false;
-  /// CrewTakeSeats (takeoff) was called: the line-up signal came.
   bool seatedForTakeoff = false;
-  bool takeoff = false;       ///< Takeoff thrust was set.
-  bool afterTakeoff = false;  ///< AfterTakeoff was called.
-  /// When the cabin service began (CabinService was called), on the purser
-  /// clock, or -1.
+  bool takeoff = false;
+  bool afterTakeoff = false;
+  /// Purser clock (s) when CabinService was queued, or -1 if skipped/pending.
   double cabinServiceAt = -1;
-  bool descentStarted = false;  ///< DescentStarted was called.
-  /// The cabin check before landing is done: CabinSecured (landing) follows.
+  bool descentStarted = false;
   bool securedForLanding = false;
-  /// CrewTakeSeats (landing) was called.
   bool seatedForLanding = false;
-  bool touchdown = false;      ///< The aircraft has touched down.
-  bool afterLanding = false;   ///< AfterLanding was called.
-  bool doorsDisarmed = false;  ///< DisarmDoors was called.
-  double disarmedAt = -1;      ///< When, on the purser clock, or -1.
-  bool deboarding = false;     ///< DeboardingStarted was called.
+  bool touchdown = false;
+  bool afterLanding = false;
+  bool doorsDisarmed = false;
+  double disarmedAt = -1;  ///< Purser clock (s) when DisarmDoors queued, or -1.
+  bool deboarding = false;
   bool deboardingComplete = false;
-  bool flightComplete = false;  ///< Nothing more happens on this flight.
+  bool flightComplete = false;
 };
 
-/// The purser of one aircraft. Main thread only.
+/// Virtual Purser state machine for one aircraft. Main thread only.
 class Purser {
  public:
-  /// `out` must outlive the purser. `seed` fixes the random timings, for
-  /// tests.
+  /// `out` must outlive this `Purser`. Pass a fixed `seed` for deterministic
+  /// test timings.
   explicit Purser(PurserOutput& out, unsigned seed = std::random_device{}());
 
-  /// The aircraft being flown: its type factor and cockpit wording. Set it
-  /// before every tick.
+  /// Sets the active aircraft's type factor, interphone capability, and
+  /// cockpit wording. Call before `tick()`.
   void setAircraft(const AircraftType& t) { type_ = t; }
-  /// The SimBrief boarding schedule (VP_SPEC § 4.1a). An invalid plan means
-  /// the doors rule.
+  /// Updates boarding inputs from the SimBrief plan (docs/VP_SPEC.md § 4.1a-b).
+  /// When `p.valid` is false, doors close as soon as loading completes.
   void setBoardingPlan(const BoardingPlan& p) { plan_ = p; }
-  /// One tick. `s.t` is the purser clock, which stops while the sim is
-  /// paused.
+  /// Advances one tick; `s.t` is the purser clock, which freezes while paused.
   void tick(const SimState& s, const Settings& set);
 
-  /// Starts over. The next ticks work out how far the flight already is
-  /// (a start mid-flight, a teleport; VP_SPEC § 4.4).
+  /// Resets flight state. Subsequent ticks wait for X-Plane to settle and
+  /// re-infer flight progress for mid-flight starts or teleports
+  /// (docs/VP_SPEC.md § 4.4).
   void reset();
-  /// Stops the announcement that is playing.
   void skip();
-  /// Fires the next pending event now, or stands in for what it waits for.
+  /// Accelerates the earliest pending timer to now, or triggers the next
+  /// condition-gated event (applied on the next `tick()`).
   void advance();
-  /// A cabin call button was pressed. Depending on the stage it starts or
-  /// ends boarding, hurries a cabin check, is the line-up signal, or tells
-  /// the crew they may leave their seats (VP_SPEC § 4.3a). Applied on the
-  /// next tick.
-  void cabinCall() { callPressed_ = true; }
+  /// Records a cockpit cabin call button press (docs/VP_SPEC.md § 4.3a).
+  /// Depending on flight stage, hurries/completes boarding, calls Turbulence,
+  /// or expedites the landing cabin check; never starts boarding. Applied on
+  /// the next `tick()` with every press counted.
+  void cabinCall() { ++callPresses_; }
 
-  /// The Airline Pack may no longer change: from ArmDoors until the next
-  /// flight (VP_SPEC § 1.4).
+  /// True once the Airline Pack is locked (from ArmDoors until the next flight;
+  /// docs/VP_SPEC.md § 1.4).
   bool packLocked() const { return f_.armDoors; }
-  /// The aircraft has taken off. From here on the OFP of this flight is kept
-  /// (VP_SPEC § 4.2a).
+  /// True after takeoff thrust or lift-off; from here on the flight's OFP is
+  /// latched (docs/VP_SPEC.md § 4.2a).
   bool tookOff() const { return f_.takeoff || f_.flown; }
-  /// Deboarding is complete and the turnaround is off (VP_SPEC § 4.4).
+  /// True after DeboardingComplete when turnaround is disabled
+  /// (docs/VP_SPEC.md § 4.4).
   bool flightComplete() const { return f_.flightComplete; }
-  /// How far the cabin crew's work has come, for the cabin actions.
   CabinStage cabinStage() const;
-  /// The flight phase the purser works with.
   Phase phase() const { return phase_; }
-  /// The phase is estimated because the FMS gives none (D-20).
+  /// True when flight phase is estimated due to an absent or uninitialized FMS
+  /// (docs/VP_SPEC.md (D-20)).
   bool phaseEstimated() const { return estimating_; }
-  /// The stage in words, for the Status tab: "Boarding", "Cruise"...
+  /// Human-readable flight stage for the Status tab (e.g. "Boarding",
+  /// "Cruise").
   std::string stageLabel() const;
-  /// The first entry of the "coming up" list, in Fenix names.
+  /// First entry of `pendingLabels()`, or "-" when nothing is pending.
   std::string nextLabel() const;
-  /// What plays now, in Fenix names.
+  /// Active announcement (playing or ringing) in Fenix names, or "-" when idle.
   std::string nowLabel() const;
-  /// The announcement playing now, if any.
+  /// Active announcement (playing or ringing on interphone), if any.
   std::optional<std::pair<AnnType, CallContext>> current() const {
     if (!current_) return std::nullopt;
     return std::make_pair(current_->type, current_->ctx);
   }
-  /// The try of the cabin's interphone call, from 1.
+  /// 1-based attempt number of the active interphone call.
   int callAttempt() const { return call_.attempt + 1; }
-  /// The announcements of this session, oldest first.
+  /// Session timeline entries, oldest first (bounded history).
   const std::deque<TimelineRow>& timeline() const { return timeline_; }
-  /// The cabin is calling the cockpit and waits for an answer. A call that
-  /// needs none (D-33) isn't waiting.
+  /// True while the cabin is ringing the cockpit and waiting for an answer.
+  /// False on aircraft whose interphone plays automatically without an answer
+  /// (docs/VP_SPEC.md (D-33)).
   bool calling() const {
     return call_.active && !call_.talking && call_.answerAt < 0;
   }
-  /// The next queued announcement, so the player can decode it early.
+  /// Next queued announcement, exposed so the audio player can prefetch it.
   std::optional<std::pair<AnnType, CallContext>> nextQueued() const {
     if (queue_.empty()) return std::nullopt;
     return std::make_pair(queue_.front().type, queue_.front().ctx);
   }
-  /// The "coming up" list: timed entries first, then the ones that wait for
-  /// a condition.
+  /// Upcoming events, sorted with timed entries before condition-gated ones.
   std::vector<PendingItem> pending() const;
-  /// The same list as text in Fenix names, for the log and the tests.
+  /// Formatted text version of `pending()` using Fenix names (for logs/tests).
   std::vector<std::string> pendingLabels() const;
-  /// A warning for the Status tab: boarding was shortened, X-Plane's clock
-  /// doesn't match the OFP, or the flight started with engines running.
+  /// Status warning shown before/during boarding (e.g. clock mismatch or hot
+  /// start with engines running).
   const std::string& boardingNote() const { return boardingNote_; }
-  /// When the modeled boarding ends and when it started, on the purser clock
-  /// (VP_SPEC § 4.1b); -1 when not boarding.
+  /// Scheduled doors-close time (`BoardingComplete`) on the purser clock
+  /// (docs/VP_SPEC.md § 4.1b), or -1 when not actively boarding. While
+  /// following the aircraft's turnaround service, returns a large sentinel
+  /// (`>= 1e12`).
   double boardingEndsAt() const {
-    return f_.boarding && !f_.boardingComplete ? f_.boardingEndAt : -1;
+    return f_.boarding && !f_.boardingComplete ? f_.closeAt : -1;
   }
-  /// Boarding has started on this flight (it may be complete).
+  BoardingStage boardingStage() const;
+  /// Seconds by which the loading estimate exceeds
+  /// `ETD - Settings::endBeforeEtdS` when boarding is running late, else 0
+  /// (docs/VP_SPEC.md § 4.1b).
+  double boardingDelay() const;
+  /// Loading estimate for the current boarding (zero-initialized before
+  /// boarding).
+  const LoadingEstimate& loadingEstimate() const { return f_.est; }
+  /// Pre-boarding deadline (UTC seconds of day) by which boarding should start
+  /// for on-time doors close under a usable plan, else -1
+  /// (docs/VP_SPEC.md § 4.1a).
+  double startBySec(const Settings& set) const;
+  /// True once boarding has started on this flight (remains true after
+  /// completion).
   bool boardingBegun() const { return f_.boarding; }
+  /// Purser clock (s) when boarding started, or -1 when not actively boarding.
   double boardingStartedAt() const {
     return f_.boarding && !f_.boardingComplete ? f_.boardingStartAt : -1;
   }
-  /// Receives every new or changed timeline row (for the flight trace).
+  /// Callback for every added or updated timeline row (used by flight trace).
   void setEventSink(std::function<void(const TimelineRow&)> sink) {
     sink_ = std::move(sink);
   }
-  /// Receives the purser's other decisions with their time: boarding
-  /// started, which signal meant takeoff thrust, touchdown, the phase
-  /// estimate... (for the flight trace).
+  /// Callback for non-announcement purser decisions (boarding start, takeoff
+  /// cue, touchdown, phase estimation) with purser timestamp.
   void setNoteSink(std::function<void(double, const std::string&)> sink) {
     noteSink_ = std::move(sink);
   }
@@ -220,7 +257,7 @@ class Purser {
   struct Item {
     AnnType type;
     CallContext ctx = CallContext::Any;
-    int expire = 0;  // a combination of the Expire... bits below
+    int expire = 0;  // Bitmask of Expire* flags below.
     double notBefore = 0;
   };
   enum : int {
@@ -229,35 +266,46 @@ class Purser {
     ExpireAirborne = 4,
     ExpireOnGround = 8
   };
-  // What the SimBrief schedule decided (VP_SPEC § 4.1a): waiting for the
-  // boarding time, or the doors rule.
-  enum class Sched { Unknown, Waiting, Doors };
-
   struct Flags {
     bool inferred = false;
-    double settleFrom = -1;  // when the state started to settle (§ 4.4)
-    // Started parked with engines running: no boarding until they are shut
+    // Purser clock (s) when post-load settling began (docs/VP_SPEC.md § 4.4).
+    double settleFrom = -1;
+    // Started parked with engines running: skip boarding until engines shut
     // down at the gate.
     bool hotStart = false;
-    // From the gate to takeoff.
+    // Gate to takeoff.
     double armWaitSince = -1;
     bool boarding = false, boardingComplete = false, armDoors = false,
          armDoorsFinished = false;
-    // The modeled boarding (§ 4.1b).
-    double boardingNatural = 0, boardingStartAt = -1, boardingEndAt = -1,
-           boardingStartZulu = -1;
+    // Boarding timestamps on the purser clock (docs/VP_SPEC.md § 4.1a-b):
+    // loadedAt/closeAt use kNever while following a turnaround service; etdAt
+    // is -1 without a usable plan.
+    std::string trigger;
+    LoadingEstimate est;
+    double boardingStartAt = -1, loadedAt = -1, closeAt = -1, etdAt = -1;
     int boardingPlanSeqno = -1;
-    // The doors rule (§ 4.1a).
-    bool doorSeenOpenAtGate = false;
-    double readySince = -1;
+    // Loading finished early; holding until the ETD doors-close time.
+    bool waiting = false;
+    // DepartureDelayed was queued or found absent in pack
+    // (docs/VP_SPEC.md (D-35)).
+    bool delayCalled = false;
+    // Non-empty when Advance or cabin calls force immediate BoardingComplete;
+    // holds the logged reason.
+    std::string forceWhy;
+    // Pre-boarding music active while cabin is prepared
+    // (docs/VP_SPEC.md (D-36)).
+    bool preMusic = false;
+    // End timestamp of the last single NO SMOKING flick, for double-flick
+    // detection.
+    double lastFlickAt = -1;
     double armDoorsAt = -1, nextWelcome = -1;
     bool safetyQueued = false, safetyFinished = false;
-    // D-22: the first movement after boarding and the random delay from it
-    // to the briefing.
+    // First ground movement after boarding and randomized delay before
+    // briefing (docs/VP_SPEC.md (D-22)).
     double movedAt = -1, safetyAfterMove = 30;
     bool taxied = false;
     double takeoffCheckDone = -1;
-    // D-23: the cabin secured and the line-up signal.
+    // Takeoff cabin check and line-up gate (docs/VP_SPEC.md (D-23)).
     bool takeoffSecuredQueued = false, lineup = false;
     bool takeoffCallsQueued = false;
     bool takeoff = false, flown = false;
@@ -267,47 +315,42 @@ class Purser {
     bool afterTakeoff = false, climbEntered = false;
     double cabinServiceDue = -1;
     bool cruiseEntered = false, cabinService = false;
-    // When the cabin service began, or -1 when it was skipped or is to come.
+    // Purser clock (s) when CabinService queued, or -1 if skipped or pending.
     double cabinServiceAt = -1;
     double descentDue = -1, descentAt = -1;
     bool descentEntered = false, descentStarted = false,
          descentFinished = false;
     double landingCheckDone = -1;
-    // D-24: CabinSecured in the approach window; seats and dim on a NO
-    // SMOKING flick or the gear down.
+    // Landing cabin check and seats-for-landing gate (docs/VP_SPEC.md (D-24)).
     bool landingSecuredQueued = false, seatsLanding = false;
     bool landingCallsQueued = false;
     bool decompression = false;
-    // From touchdown on.
+    // Touchdown to flight end.
     double touchdownAt = -1;
     bool afterLanding = false, disarm = false;
     double disarmAt = -1, deboardAt = -1, deboardDone = -1;
     bool deboarding = false, deboardComplete = false;
-    // The aircraft's turnaround service runs the boarding or the deboarding
-    // (§ 4.1c, D-29).
+    // True while boarding or deboarding follows the aircraft's turnaround
+    // service (docs/VP_SPEC.md § 4.1c, D-29).
     bool boardingFollowed = false, deboardFollowed = false;
-    double turnaroundAt = -1;
-    bool gapSawClosed = false;  // a door closed: opening it again ends the gap
-    // D-26: with the turnaround off, a new OFP starts the next flight.
+    // With turnaround off, a new OFP seqno starts the next flight
+    // (docs/VP_SPEC.md (D-26)).
     bool flightComplete = false;
     int flightSeqno = -1;
-    // The seatbelt sign must hold its new state a few seconds.
+    // Seatbelt sign debounce state.
     bool beltState = false;
     double beltChangedAt = -1;
     bool beltPending = false;
     bool slidesWere = false;
-    bool forceBoardingComplete = false, forceLandingCalls = false;
+    bool forceLandingCalls = false;
     bool expediteTakeoffCheck = false, expediteLandingCheck = false;
-    // The SimBrief plan the schedule last evaluated, and what it decided.
-    Sched sched = Sched::Unknown;
-    int planSeqno = -1;
-    double planAt = -1;
-    // The boarding time was further ahead than max_wait_min: X-Plane's clock
-    // isn't on the flight's time, so the doors rule applies.
+    // ETD exceeds Settings::maxWaitMin from X-Plane's clock; plan does not
+    // time doors (docs/VP_SPEC.md § 4.1a).
     bool clockMismatch = false;
-    // The NO SMOKING flick (§ 4.2) and the phase estimate (D-20).
+    // NO SMOKING flick detector state (docs/VP_SPEC.md § 4.2).
     int nsLast = -1;
     double nsOffAt = -1;
+    // Fallback flight-phase estimation state (docs/VP_SPEC.md (D-20)).
     bool fmsLeftPreflight = false;
     bool takeoffPowerSeen = false;
     double liftoffAt = -1;
@@ -322,14 +365,13 @@ class Purser {
     double nextChime = 0;
     bool talking = false;
     bool forceAnswer = false;
-    /// When the message plays without an answer (D-33); -1 waits for one.
+    // Purser clock (s) to auto-play without an answer (docs/VP_SPEC.md (D-33)),
+    // or -1 when waiting for the cockpit to answer.
     double answerAt = -1;
   };
 
   Phase estimatePhase(const SimState& s);
   bool estimateWanted(const SimState& s, const Settings& set) const;
-  void scheduleBoarding(const SimState& s, const Settings& set, bool atGate);
-  void doorsBoarding(const SimState& s, const Settings& set, bool atGate);
   void infer(const SimState& s);
   void departure(const SimState& s, const Settings& set);
   void flight(const SimState& s, const Settings& set);
@@ -345,32 +387,42 @@ class Purser {
   void finishCurrent(Outcome o, std::string detail = {});
   void onFinished(const Item& it);
   void applyAdvance(const SimState& s, const Settings& set);
-  void updateMusic(const SimState& s);
-  void startBoarding(const SimState& s, const Settings& set, const char* why);
-  /// Boarding run by the aircraft's turnaround service (§ 4.1c, D-29): it
-  /// completes when the service has the passengers on board.
+  void updateMusic(const SimState& s, const Settings& set);
+  void boardingTriggers(const SimState& s, const Settings& set, bool atGate);
+  void startBoarding(const SimState& s, const Settings& set,
+                     const std::string& why);
+  // Starts boarding driven by the aircraft's turnaround service
+  // (docs/VP_SPEC.md § 4.1c, D-29).
   void startFollowedBoarding(const SimState& s, const Settings& set);
-  double boardingEnd(const SimState& s, const Settings& set);
-  // Notices the user setting X-Plane's clock before boarding (§ 4.1a).
-  void watchClock(const SimState& s);
+  void boardingProgress(const SimState& s, const Settings& set);
+  // Maps the plan ETD onto the purser clock, or returns -1 when unusable;
+  // updates clockMismatch and boardingNote_.
+  double etdOnClock(const SimState& s, const Settings& set);
+  double closeTime(const Settings& set) const;
+  double fuelToLoad(const SimState& s) const;
+  double cargoToLoad(const SimState& s) const;
+  // Detects X-Plane Zulu-clock jumps during boarding to re-evaluate ETD
+  // (docs/VP_SPEC.md § 4.1a).
+  void watchClock(const SimState& s, const Settings& set);
   void onCabinCall(const SimState& s, const Settings& set);
-  // True on the tick a NO SMOKING flick completes: lit, unlit, lit within
-  // ns_flick_max_s.
+  void callTurbulence(const SimState& s, const Settings& set);
+  void onFlick(const SimState& s, const Settings& set);
+  void signalTopOfDescent(const SimState& s);
+  // Returns true on the tick a NO SMOKING flick completes (lit -> unlit -> lit
+  // within Settings::nsFlickMaxS).
   bool detectFlick(const SimState& s, const Settings& set);
-  // The pilots' signals (D-23, D-24, D-25).
   void signalLineup(const SimState& s, const Settings& set,
                     const std::string& why);
   void signalSeatsLanding(const SimState& s, const Settings& set,
                           const std::string& why);
   void signalAfterTakeoff(const SimState& s, const std::string& why);
-  // When the safety briefing is due: after the first movement, and never too
-  // soon after ArmDoors (D-22).
+  // Earliest time the safety briefing may start (docs/VP_SPEC.md (D-22)).
   double safetyDue() const {
     return std::max(f_.movedAt + f_.safetyAfterMove,
                     f_.armDoorsAt + preSafetyDelay_);
   }
-  // A new flight at the gate: a new OFP with the turnaround off, or the
-  // engines shut down after a hot start.
+  // Resets flight flags for a new leg at the gate (turnaround, new OFP, or
+  // post-hot-start engine shutdown) while preserving session state.
   void freshFlight(const SimState& s);
   double checkDuration(int pax, const Settings& set);
   double randIn(double lo, double hi);
@@ -390,28 +442,44 @@ class Purser {
   double gapUntil_ = 0;
   double now_ = 0;
   Call call_;
-  bool skipRequested_ = false, advanceRequested_ = false, callPressed_ = false;
-  BoardingStart mode_ = BoardingStart::Schedule;
+  bool skipRequested_ = false, advanceRequested_ = false;
+  // Cabin call presses queued since last tick and recent timestamps for the
+  // triple-call shortcut (docs/VP_SPEC.md § 4.3a).
+  int callPresses_ = 0;
+  std::deque<double> callTimes_;
+  // Purser clock (s) of the last Turbulence call; initialized far in the past
+  // so cooldown is immediately satisfied.
+  double turbulenceAt_ = -1e9;
+  // Payload trigger watcher and per-tick trigger latches
+  // (docs/VP_SPEC.md § 4.1a).
+  PayloadWatch payload_;
+  bool payloadChanged_ = false, doubleFlick_ = false;
+  // Cached from the last tick for const startBySec() queries.
+  int lastPax_ = 0;
+  double lastFuelKg_ = 0, lastCargoKg_ = -1;
+  // Cached from the last tick for const UI query methods (boardingDelay,
+  // pending); startBy_ is -1 when unavailable.
+  double endBeforeEtd_ = 600, delayCallAfter_ = 600, startBy_ = -1;
   BoardingPlan plan_;
   bool estimating_ = false;
   double zulu_ = -1;
   double local_ = -1;
   double lastZulu_ = -1, lastZuluT_ = -1;
   std::string boardingNote_;
-  /// The aircraft's turnaround service on the last tick, for the timeline.
+  // Cached from the last tick for const pending() queries.
   AircraftServices svc_;
-  float doorSettle_ = 15;
   std::deque<TimelineRow> timeline_;
   std::function<void(const TimelineRow&)> sink_;
   std::function<void(double, const std::string&)> noteSink_;
   void note(double t, const std::string& text);
   bool music_ = false;
-  /// When the AC power went off, or -1 while it is on. The music stops only
-  /// after 3 s without power (D-31): a power transfer only drops it out.
+  // Purser clock (s) when AC power dropped, or -1 while powered; outages under
+  // kPowerLossS count as bus transfers (docs/VP_SPEC.md § 4.6, D-13, D-31).
   double acLostAt_ = -1;
   float preSafetyDelay_ = 60;
   bool flick_ = false;
-  /// The queue is waiting for the aircraft's own announcement (§ 4.7).
+  // True while holding the queue for the aircraft's own PA
+  // (docs/VP_SPEC.md § 4.7); transitions are logged once.
   bool aircraftPaHeld_ = false;
 };
 

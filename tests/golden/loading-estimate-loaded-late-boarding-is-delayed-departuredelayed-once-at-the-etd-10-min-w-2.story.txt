@@ -1,0 +1,44 @@
+# loading estimate: loaded late, boarding is delayed; DepartureDelayed once at the ETD + 10 min, when the pack has it (D-19, D-35)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    18.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37, delayed 28 min
+    18.50  out    music on
+    18.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    18.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    58.50  out    play BoardingWelcome
+    58.50  event  BoardingWelcome playing: BoardingWelcome @z43258/l43200
+    58.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+    58.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    66.50  event  BoardingWelcome played: BoardingWelcome @z43258/l43200
+    66.50  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+    66.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   365.75  out    play BoardingWelcome
+   365.75  event  BoardingWelcome playing: BoardingWelcome @z43566/l43200
+   365.75  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   365.75  next   BoardingWelcome in 4:23 | BoardingComplete, doors close in 16:50 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   373.75  event  BoardingWelcome played: BoardingWelcome @z43566/l43200
+   373.75  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   373.75  next   BoardingWelcome in 4:15 | BoardingComplete, doors close in 16:42 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   629.00  out    play BoardingWelcome
+   629.00  event  BoardingWelcome playing: BoardingWelcome @z43829/l43200
+   629.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   629.00  next   BoardingWelcome in 3:46 | BoardingComplete, doors close in 12:27 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   637.00  event  BoardingWelcome played: BoardingWelcome @z43829/l43200
+   637.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   637.00  next   BoardingWelcome in 3:38 | BoardingComplete, doors close in 12:19 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   856.00  out    play BoardingWelcome
+   856.00  event  BoardingWelcome playing: BoardingWelcome @z44056/l43200
+   856.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now BoardingWelcome
+   856.00  next   BoardingWelcome in 2:23 | BoardingComplete, doors close in 8:40 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   864.00  event  BoardingWelcome played: BoardingWelcome @z44056/l43200
+   864.00  state  Boarding, delayed 28 min | PreFlight | boarding 18.50..1376.05 | attempt 1 | now -
+   864.00  next   BoardingWelcome in 2:15 | BoardingComplete, doors close in 8:32 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   900.00  note   boarding is still running 10:00 after the ETD: the pack has no DepartureDelayed
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37, delayed 28 min
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: boarding is still running 10:00 after the ETD: the pack has no DepartureDelayed

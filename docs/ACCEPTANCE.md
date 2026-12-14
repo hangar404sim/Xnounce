@@ -136,3 +136,31 @@ A-100 on the LevelUp 737-800 (A-95 on the Zibo as well), A-101 on the ToLiss. Fl
 | A-105 | ToLiss: the same cabin check | Unchanged: the buzzer, and CabinSecured only after pulling CAB on the ACP, with retries |
 | A-106 | During an announcement or the boarding music, open X-Plane's replay, scrub, then leave it | `Xnounce.log` says "replay: Xnounce sleeps until it ends" and "replay ended"; nothing plays or is decided during the replay (no SimBrief "en route"/"arrived" lines, no "cabin crew:" lines); the sound resumes where it stopped |
 | A-107 | 737 with Cabin crew: cabin lights on, change the lights on the EFB in cruise | The log says "cabin lights changed by you or another plugin"; the Zibo / LevelUp page says the lights are left alone until the next stage |
+
+## 1.0.0-rc.5
+Install the `Xnounce-1.0.0-rc.5.zip` prerelease from GitHub. Recorder and Show log on. A SimBrief OFP for the flight
+(simbrief_hub), the X-Plane clock on the flight's time. A-108 to A-123, A-126 and A-127 on the LevelUp 737 (A-110 on the Zibo as well),
+A-124 on the ToLiss A320 or A321.
+
+| # | Check | Expected |
+|---|---|---|
+| A-108 | Load at the gate with power and a door open; wait past the SimBrief ETD minus 40 min without doing anything | Boarding doesn't start. Status shows "Start boarding by HH:MMZ" |
+| A-109 | 737 with the EFB's Airside Services, as in Run3(XN): press ATTEND first, then activate the service, set NO SMOKING OFF then ON when the tablet asks | ATTEND starts nothing ("a cabin call doesn't start boarding" in the log). Boarding starts on the switch, the welcome within 45 s. When the tablet reports the aircraft loaded, BoardingComplete plays at once and the welcomes stop |
+| A-110 | 737 without Airside: change the passengers on the EFB payload page | Boarding starts ("payload change" in the log), the welcome within 45 s. Reloading the aircraft with a saved load doesn't start boarding by itself |
+| A-111 | Without Airside and without a payload change: NO SMOKING OFF→ON twice within 20 s (with power) | Boarding starts. Once, or twice slowly, does nothing |
+| A-112 | Start boarding about 50 min before the ETD with a light load | Status: "Everyone aboard, doors close HH:MMZ" once the estimate ends; the music keeps playing, no more welcomes; BoardingComplete at ETD − 10 min. ATTEND once in that wait: BoardingComplete now |
+| A-113 | Start boarding 15 min before the ETD with a full load | Status: "Boarding, delayed N min". With a pack that has DepartureDelayed: it plays once about 10 min after the ETD. Without: nothing plays, the delay shows |
+| A-114 | During boarding on Xnounce's estimate: ATTEND once, then three times quickly | Once: the doors-close time in Status comes closer (half the remaining loading). Three times: BoardingComplete now |
+| A-115 | The boarding music through a whole boarding of 20 min or more (DAL, RYR or BAW pack) | The music plays from start to BoardingComplete, starting over when the track ends, pausing under each announcement. `Xnounce.log` says "music: …" at every start, loop and stop. Record any silence and its time |
+| A-116 | Settings → Boarding → Music before boarding on; load at the gate, AC power on, a door open (737: activate Airside) | The music starts before boarding and plays on into it |
+| A-117 | After ArmDoors, before taxi: NO SMOKING flick; then taxiing: another flick | First: the cabin check is quick ("the cabin check ... is hurried" or "... will be quick"); second: the line-up signal, CrewTakeSeats follows CabinSecured |
+| A-118 | In the climb before AfterTakeoff: NO SMOKING flick. In cruise: ATTEND, then ATTEND again within 2 min | AfterTakeoff at once. In cruise: Turbulence (or SeatbeltSignOn when the pack has none); the second press is ignored ("Turbulence was called ... ago") |
+| A-119 | In cruise (the FMC in its cruise phase, after AfterTakeoff): NO SMOKING flick | DescentStarted at once (top of descent); a cabin service that hasn't started is dropped; the descent calls go on as usual. A flick in the climb after AfterTakeoff does nothing |
+| A-120 | Settings → Sound: Test beside PA, Music, Interphone and Chime, from the cockpit with the door shut, then open, then from the cabin | Each plays about 8 s at the level you'd hear there. Test during an announcement is refused (log line) |
+| A-121 | Settings → Sound: PA system Worn, then Old, PA wear 70 % (default), then 100 %, then 0 % | Worn and Old clearly sound older than Modern at 70 %; 100 % stronger still; 0 % sounds like Modern. No pops or clicks (as A-95) |
+| A-122 | "Boost quiet audio" off (default), then on, with EJU and DAL | Off: each pack at its own level (EJU quieter). On: EJU raised; DAL not louder than with it off |
+| A-123 | Quit X-Plane, open `Output/preferences/Xnounce.ini` in a text editor | Every key has a comment (what it does, values, default) in the order of the Settings pages. Change a value, start X-Plane: the window shows it. Set `reset = yes`: the next start restores the defaults and sets it back to no |
+| A-124 | ToLiss: load passengers in the ISCS at the gate | Boarding starts ("payload change"); the CALLS buttons never start it; three quick presses complete boarding |
+| A-125 | Send the traces and `Xnounce.log` | The trace has `payload`, `cargo_kg` and `music` columns |
+| A-126 | 737 without Airside: NO SMOKING twice to start boarding, then activate Airside Services | "the aircraft's turnaround service runs: boarding follows it" in the log; no doors-close time in Status; BoardingComplete when the tablet reports the aircraft loaded, however long that takes |
+| A-127 | The AAL pack (its music is 30 min long): board with it | The music plays (rc.4 skipped it). Packs tab → Boarding music shows the track, not "skipped" |

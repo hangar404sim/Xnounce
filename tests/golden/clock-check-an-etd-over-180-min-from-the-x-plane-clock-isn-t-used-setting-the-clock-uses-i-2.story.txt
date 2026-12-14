@@ -1,0 +1,10 @@
+# clock check: an ETD over 180 min from the X-Plane clock isn't used; setting the clock uses it again
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    10.25  note   The SimBrief ETD 22:00Z is 8:00 h away: is the X-Plane clock set to the flight's time? The doors close when the aircraft is loaded.
+    10.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now - | note: The SimBrief ETD 22:00Z is 8:00 h away: is the X-Plane clock set to the flight's time? The doors close when the aircraft is loaded.
+    10.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    20.50  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+    20.50  next   Start boarding by 21:18Z starts on a payload change on the ISCS, or NO SMOKING flicked twice
+--- log ---
+INFO  purser: The SimBrief ETD 22:00Z is 8:00 h away: is the X-Plane clock set to the flight's time? The doors close when the aircraft is loaded.

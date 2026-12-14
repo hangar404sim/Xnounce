@@ -1,0 +1,18 @@
+# payload: a change at the gate starts boarding; the load the aircraft restores when it loads doesn't (D-34)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    90.50  note   boarding started (payload change on the ISCS), loaded in 22:37
+    90.50  out    music on
+    90.50  state  Boarding | PreFlight | boarding 90.50..1448.05 | attempt 1 | now -
+    90.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   130.50  out    play BoardingWelcome
+   130.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   130.50  state  Boarding | PreFlight | boarding 90.50..1448.05 | attempt 1 | now BoardingWelcome
+   130.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   138.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   138.50  state  Boarding | PreFlight | boarding 90.50..1448.05 | attempt 1 | now -
+   138.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+--- log ---
+INFO  purser: payload changed at the gate (now 15000.0)
+INFO  purser: boarding started (payload change on the ISCS), loaded in 22:37
+INFO  purser: BoardingWelcome playing: BoardingWelcome

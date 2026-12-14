@@ -1,5 +1,5 @@
 /// @file
-/// Which Airline Pack is active (VP_SPEC § 1.4).
+/// Which Airline Pack is active (docs/VP_SPEC.md § 1.4).
 #pragma once
 
 #include <optional>

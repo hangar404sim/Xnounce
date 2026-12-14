@@ -21,7 +21,7 @@ class FaultGuard {
   /// Called when safe mode starts; the plugin stops its audio and flight
   /// loops there.
   void setSafeModeHook(std::function<void()> hook) { hook_ = std::move(hook); }
-  /// Leaves safe mode (the Re-enable button).
+  /// Clears the fault count and leaves safe mode (the Re-enable button).
   void reset();
 
   void recordFault(const char* where, const char* what);
@@ -35,6 +35,8 @@ class FaultGuard {
   std::function<void()> hook_;
 };
 
+/// Runs `fn` inside a `noexcept` boundary, recording any thrown exception in
+/// `FaultGuard` under `where` and returning `fallback` on failure.
 template <typename R, typename F>
 R guarded(const char* where, R fallback, F&& fn) noexcept {
   try {

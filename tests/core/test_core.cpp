@@ -1,5 +1,3 @@
-// The small pieces of the core: strings, the log view, the ini format, the
-// settings round trip, aircraft type tags and the trace recorder.
 #include <doctest/doctest.h>
 
 #include "core/aircraft_type.h"
@@ -33,7 +31,8 @@ TEST_CASE("log view collapses exact repeats (ARCHITECTURE § 7)") {
   };
   logInfo("dedup A");
   logInfo("dedup B");
-  logInfo("dedup A");  // a moves to the bottom
+  logInfo("dedup A");  // Repeating an earlier line moves it to the tail
+                       // (docs/ARCHITECTURE.md § 7).
   auto t = tail(2);
   CHECK(t[0].msg == "dedup B");
   CHECK(t[0].count == 1);
@@ -41,7 +40,7 @@ TEST_CASE("log view collapses exact repeats (ARCHITECTURE § 7)") {
   CHECK(t[1].count == 2);
   logInfo("dedup A");
   CHECK(tail(1)[0].count == 3);
-  logWarn("dedup A");  // level is part of the key
+  logWarn("dedup A");  // Log level is part of the deduplication key.
   t = tail(2);
   CHECK(t[0].level == LogLevel::Info);
   CHECK(t[0].count == 3);
@@ -57,6 +56,7 @@ TEST_CASE("log view collapses exact repeats (ARCHITECTURE § 7)") {
 }
 
 TEST_CASE("ini parse and serialize") {
+  // Leading \xEF\xBB\xBF is a UTF-8 BOM (U+FEFF).
   const Ini ini = Ini::parse(
       "\xEF\xBB\xBF# comment\nroot = 1\n[British Airways*]\nairline = BAW   # "
       "inline\n"
@@ -92,9 +92,9 @@ TEST_CASE("settings round trip and clamping") {
       Ini::parse("[general]\nmaster_volume = 9\nlog_level = "
                  "x\n[timing]\nwelcome_min_s = 500\nwelcome_max_s = 200\n"),
       u);
-  CHECK(u.masterVolume == doctest::Approx(2.0f));  // clamped to the ui range
-  CHECK(u.logLevel == 2);                          // bad value keeps default
-  CHECK(u.welcomeMin == doctest::Approx(200));     // swapped back
+  CHECK(u.masterVolume == doctest::Approx(2.0f));  // Clamped to UI slider max.
+  CHECK(u.logLevel == 2);  // Invalid value falls back to default (Info).
+  CHECK(u.welcomeMin == doctest::Approx(200));
   CHECK(u.welcomeMax == doctest::Approx(500));
 }
 
@@ -133,12 +133,16 @@ TEST_CASE("recorder trace round trip") {
   s.cues.phaseKnown = true;
   s.cues.liftoffLabel = "phase 5, lift-off";
   s.aircraftVolume = 0.5f;
-  s.flightNumber = "BAW12,3";  // comma forces quotes
+  s.flightNumber = "BAW12,3";  // Embedded comma exercises CSV quoting.
   s.acfIcao = "A321";
   s.satcom = true;
+  s.payload = 172;
+  s.cargoKg = 2300;
+  s.svc.preparing = true;
   const std::string text = std::string(traceHeader()) + "\n" +
-                           traceLine(s, "toliss") + "\nE,13.00" +
-                           std::string(41, ',') + ",ArmDoors played\n";
+                           traceLine(s, "toliss", "playing DAL/Music.ogg@12") +
+                           "\nE,13.00" + std::string(41, ',') +
+                           ",ArmDoors played\n";
   const std::vector<TraceRow> rows = readTrace(text);
   REQUIRE(rows.size() == 2);
   const SimState& r = rows[0].state;
@@ -166,6 +170,10 @@ TEST_CASE("recorder trace round trip") {
   CHECK(r.flightNumber == "BAW12,3");
   CHECK(r.acfIcao == "A321");
   CHECK(r.satcom);
+  CHECK(r.payload == doctest::Approx(172));
+  CHECK(r.cargoKg == doctest::Approx(2300));
+  CHECK(r.svc.preparing);
+  CHECK(rows[0].music == "playing DAL/Music.ogg@12");
   CHECK(rows[1].isEvent);
   CHECK(rows[1].event == "ArmDoors played");
 }

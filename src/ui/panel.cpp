@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/ui/panel.h`; the interface is documented there.
 #include "ui/panel.h"
 
 #include <imgui.h>
@@ -14,7 +12,7 @@ namespace xn::ui {
 
 namespace {
 
-// A tinted pill, readable in both themes.
+// Low-alpha tint behind full-saturation text stays readable in both themes.
 void stateChip(const char* text, ImU32 color) {
   Chip(text, withAlpha(color, 0.18f), color);
 }
@@ -33,6 +31,8 @@ void drawHeader(UiModel& m) {
   ImGui::AlignTextToFramePadding();
   ImGui::TextDisabled("by Nacelle");
   ImGui::SameLine();
+  // Vertically center the chip (height = 1.4 em from Chip's 0.2 em vertical
+  // padding) against frame-padded title text.
   const float chipY = ImGui::GetCursorPosY();
   ImGui::SetCursorPosY(
       chipY + (ImGui::GetFrameHeight() - ImGui::GetFontSize() * 1.4f) * 0.5f);
@@ -51,8 +51,9 @@ void drawHeader(UiModel& m) {
         "Announcements are muted. Unmute on the Packs tab, from the menu or "
         "with xnounce/mute_toggle.");
 
-  // The Timeline checkbox and the White/Dark switch; they wrap under the
-  // title when the window is narrow.
+  // Right-align the Timeline toggle and theme switch, wrapping below the title
+  // row when narrow. `em * 2.1f` matches PillSwitch's track width in
+  // widgets.cpp.
   if (m.settings) {
     Settings& s = *m.settings;
     const float em = ImGui::GetFontSize();
@@ -137,6 +138,8 @@ void drawPanel(UiModel& m, UiState& s) {
   if (!tabVisible(s.tab, m.settings)) s.tab = TAB_STATUS;
   if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll |
                                        ImGuiTabBarFlags_DrawSelectedOverline)) {
+    // Pass SetSelected only on the first frame so subsequent user clicks aren't
+    // overridden.
     const int saved = s.tab;
     for (int t : kTabIds) {
       if (!tabVisible(t, m.settings)) continue;

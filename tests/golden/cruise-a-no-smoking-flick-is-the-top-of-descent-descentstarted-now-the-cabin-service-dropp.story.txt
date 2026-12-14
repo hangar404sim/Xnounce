@@ -1,0 +1,44 @@
+# cruise: a NO SMOKING flick is the top of descent: DescentStarted now, the cabin service dropped (D-37)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    10.25  state  Climb | Climb | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+    10.25  next   -
+    22.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+    22.50  next   CabinService in 8:34
+    83.50  event  CabinService skipped: top of descent signalled first @z-1/l43200
+    83.50  note   top of descent (NO SMOKING flick in the cruise): DescentStarted now
+    83.50  out    play DescentStarted
+    83.50  event  DescentStarted playing: DescentStarted @z-1/l43200
+    83.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now DescentStarted
+    83.50  next   -
+    91.50  event  DescentStarted played: DescentStarted @z-1/l43200
+    91.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+    91.50  next   -
+   994.50  out    chime
+   994.50  event  CabinSecured(landing) queued: cabin calling: pull CAB on the ACP @z-1/l43200
+   994.50  state  Descent | Descent | calling | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing): cabin calling, attempt 1
+   994.50  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+   995.50  out    play CabinSecured(landing)#ip
+   995.50  event  CabinSecured(landing) playing: CabinSecured(landing)#ip (CAB answered) @z-1/l43200
+   995.50  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CabinSecured (landing)
+   995.50  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  1003.50  event  CabinSecured(landing) played: CabinSecured(landing)#ip (CAB answered) @z-1/l43200
+  1003.50  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1003.50  next   CrewTakeSeats (landing) on a NO SMOKING flick or the gear down
+  1011.50  note   seats-for-landing signal (NO SMOKING flick)
+  1011.50  out    play CrewTakeSeats(landing)
+  1011.50  event  CrewTakeSeats(landing) playing: CrewTakeSeats(landing) @z-1/l43200
+  1011.50  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now CrewTakeSeats (landing)
+  1011.50  next   -
+  1019.50  event  CrewTakeSeats(landing) played: CrewTakeSeats(landing) @z-1/l43200
+  1019.50  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+  1019.50  next   -
+--- log ---
+INFO  purser: started airborne (Climb): earlier events marked done
+INFO  purser: NO SMOKING flick in the climb after AfterTakeoff: nothing to signal (in the cruise it is the top of descent)
+INFO  purser: CabinService skipped: top of descent signalled first
+INFO  purser: top of descent (NO SMOKING flick in the cruise): DescentStarted now
+INFO  purser: DescentStarted playing: DescentStarted
+INFO  purser: CabinSecured (landing) queued: cabin calling: pull CAB on the ACP
+INFO  purser: seats-for-landing signal (NO SMOKING flick)
+INFO  purser: CrewTakeSeats (landing) playing: CrewTakeSeats(landing)

@@ -1,16 +1,15 @@
 /// @file
-/// Golden stories: what the purser decided and played during a scripted or
-/// recorded flight, saved as text and compared on every run. A story
-/// (tools/replay/replay.h) records every purser note, timeline change, call
-/// into the player and change of the stage, and the log lines of the run, so
-/// any change of behaviour shows up as a difference.
+/// Golden-story comparison for scripted and recorded purser flights
+/// (docs/DEVELOPING.md § 3). A story (tools/replay/replay.h) records every
+/// purser note, timeline change, player call, stage change, and log line so
+/// behavioural changes show up as text diffs.
 ///
-/// Set the environment variable `XN_UPDATE_GOLDEN` to write the stories
-/// instead of comparing them, after a change of behaviour that was intended.
+/// Set `XN_UPDATE_GOLDEN` in the environment to regenerate golden files after
+/// an intentional behavioural change.
 ///
-/// The purser's timings come from `std::uniform_real_distribution`, whose
-/// output differs between standard libraries, so stories are only compared
-/// when built with libstdc++ (the Linux reference build).
+/// Purser timings come from `std::uniform_real_distribution`, whose output
+/// differs across C++ standard libraries, so comparisons run only on libstdc++
+/// (the Linux reference build).
 #pragma once
 
 #include <doctest/doctest.h>
@@ -27,7 +26,8 @@
 
 namespace xn::testing {
 
-/// True when this build can compare stories (see the file comment).
+/// True only on libstdc++, where `std::uniform_real_distribution` matches the
+/// reference golden files.
 inline bool goldenComparable() {
 #if defined(__GLIBCXX__)
   return true;
@@ -36,8 +36,8 @@ inline bool goldenComparable() {
 #endif
 }
 
-/// Turns a test case name into a file name: lower case, runs of other
-/// characters become one dash, at most 90 characters.
+/// Converts a doctest `TEST_CASE` name into a portable golden filename stem
+/// (lowercase alphanumeric and dashes, at most 90 chars).
 inline std::string goldenSlug(const std::string& name) {
   std::string out;
   for (const char c : name) {
@@ -53,7 +53,7 @@ inline std::string goldenSlug(const std::string& name) {
   return out;
 }
 
-/// Name of the doctest test case that is running, or "unnamed".
+/// Returns the active doctest `TEST_CASE` name, or `"unnamed"` outside a test.
 inline std::string currentTestName() {
   const doctest::ContextOptions* opts = doctest::getContextOptions();
   if (!opts || !opts->currentTest || !opts->currentTest->m_name)
@@ -61,8 +61,9 @@ inline std::string currentTestName() {
   return opts->currentTest->m_name;
 }
 
-/// A file name for the next story of the running test case. The first story
-/// is the slug of the test name; further ones get "-2", "-3"…
+/// Returns the next unique golden stem for the running test case (`slug`,
+/// `slug-2`, ...). Tracks counts per slug across the process so a test case can
+/// run multiple flights.
 inline std::string nextGoldenName() {
   static std::map<std::string, int> seen;
   const std::string slug = goldenSlug(currentTestName());
@@ -70,8 +71,9 @@ inline std::string nextGoldenName() {
   return n == 1 ? slug : slug + "-" + std::to_string(n);
 }
 
-/// Compares a story with `<dir>/<name>.story.txt`, or writes that file when
-/// `XN_UPDATE_GOLDEN` is set. A missing file fails the test.
+/// Compares `text` against `<dir>/<name>.story.txt`, or writes it when
+/// `XN_UPDATE_GOLDEN` is set. No-op when `!goldenComparable()`; a missing file
+/// fails the test.
 inline void checkGolden(const std::string& text,
                         const std::filesystem::path& dir,
                         const std::string& name) {
@@ -94,7 +96,6 @@ inline void checkGolden(const std::string& text,
   ss << in.rdbuf();
   const std::string want = ss.str();
   if (want == text) return;
-  // Report the first line that differs.
   std::istringstream a(want), b(text);
   std::string la, lb;
   int n = 0;

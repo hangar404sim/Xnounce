@@ -1,12 +1,10 @@
 /// @file
-/// What the cabin crew does on the Zibo / LevelUp 737: which command for which
-/// door and light setting, and when (VP_SPEC § 4.7, docs/aircraft/zibo737.md
-/// § 6).
+/// Pure cabin-crew decision logic for the Zibo / LevelUp 737: maps a
+/// `CabinPlan` and aircraft readings to door, airstair, and lighting commands
+/// (docs/VP_SPEC.md § 4.7, docs/aircraft/zibo737.md § 6).
 ///
-/// Pure code: it takes the 737's readings and returns the commands to run, so
-/// the scripted 737 flights of the tests run the same decisions as the live
-/// module (`zibo737_actions`), which only reads the datarefs and runs the
-/// commands.
+/// Kept X-Plane-free so scripted 737 test flights exercise the exact same
+/// logic as `zibo737_actions`, which handles dataref I/O and command dispatch.
 #pragma once
 
 #include <array>
@@ -23,13 +21,15 @@ namespace xn::zibo737 {
 enum class Door { L1, R1, L2, R2, LMid, RMid, FwdCargo, AftCargo, Count };
 constexpr int kDoorCount = static_cast<int>(Door::Count);
 
-/// One door: its name, its position dataref, its commands, how long it takes.
+/// Metadata and commands for one 737 door.
 struct DoorInfo {
-  const char* name;      ///< "L1", "forward cargo"
-  const char* position;  ///< `737u/doors/L1`: 0 closed to 1 open.
-  const char* open;      ///< The explicit open command.
-  const char* close;     ///< The explicit close command.
-  double settleS;        ///< Time allowed to move, with a margin.
+  const char* name;      ///< Display name, e.g. "L1", "forward cargo".
+  const char* position;  ///< Position dataref (e.g. "737u/doors/L1"), 0 closed
+                         ///< to 1 open.
+  const char* open;      ///< Explicit open command (preferred over toggle).
+  const char* close;     ///< Explicit close command (preferred over toggle).
+  double settleS;  ///< Max move time before treating the act as failed, in
+                   ///< seconds.
   bool cargo;
 };
 const DoorInfo& doorInfo(Door d);
@@ -73,31 +73,32 @@ struct CrewReadings {
   CrewReadings() { door.fill(-1); }
 };
 
-/// The 737 crew's decisions.
+/// Pure state machine driving 737 doors, airstairs, and cabin lights.
 class Crew {
  public:
-  /// Which actions the user switched on.
+  /// User-enabled action switches for one tick.
   struct Switches {
     bool doors = false;
     bool lights = false;
     int nightPreset = 1;  ///< 0 Cruise, 1 Night, 2 Sleep.
   };
-  /// What to do on this tick.
+  /// Commands and log events emitted for one tick.
   struct Step {
     std::vector<std::string> commands;  ///< Run in this order.
     std::vector<std::string> events;    ///< For the log and the trace.
   };
 
   Crew();
-  /// One tick: the plan, the readings, the snapshot, the switches.
+  /// Computes commands and log events for one tick from `plan` and readings.
   Step tick(const CabinPlan& plan, const CrewReadings& r, const SimState& s,
             const Switches& sw);
-  /// A new flight, or an action switched off: forget every wish.
+  /// Resets all trackers and notes for a new flight or disabled action.
   void reset();
 
-  /// The doors and lights in words, for the window: "closing", "left to
-  /// Airside Services"...
+  /// Short UI status for doors, e.g. "closing the doors" or "left to Airside
+  /// Services".
   std::string doorsNote() const { return doorsNote_; }
+  /// Short UI status for cabin lights.
   std::string lightsNote() const { return lightsNote_; }
 
  private:

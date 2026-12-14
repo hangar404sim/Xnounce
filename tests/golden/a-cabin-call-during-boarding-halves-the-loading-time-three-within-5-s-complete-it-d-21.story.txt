@@ -1,0 +1,38 @@
+# a cabin call during boarding halves the loading time; three within 5 s complete it (D-21)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+   138.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+   138.50  out    music on
+   138.50  state  Boarding | PreFlight | boarding 138.50..1496.05 | attempt 1 | now -
+   138.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   178.50  out    play BoardingWelcome
+   178.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   178.50  state  Boarding | PreFlight | boarding 138.50..1496.05 | attempt 1 | now BoardingWelcome
+   178.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   186.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   186.50  state  Boarding | PreFlight | boarding 138.50..1496.05 | attempt 1 | now -
+   186.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   199.50  note   cabin call: loaded in 10:48
+   199.50  state  Boarding | PreFlight | boarding 138.50..847.77 | attempt 1 | now -
+   199.50  next   BoardingWelcome in 4:46 | BoardingComplete, doors close in 10:48 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   229.75  note   cabin call: loaded in 5:09
+   229.75  state  Boarding | PreFlight | boarding 138.50..538.76 | attempt 1 | now -
+   229.75  next   BoardingWelcome in 4:15 | BoardingComplete, doors close in 5:09 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   230.75  note   cabin call: loaded in 2:34
+   230.75  state  Boarding | PreFlight | boarding 138.50..384.76 | attempt 1 | now -
+   230.75  next   BoardingComplete, doors close in 2:34 | BoardingWelcome in 4:14 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   231.75  note   boarding complete (three cabin calls)
+   231.75  out    music off
+   231.75  out    play BoardingComplete
+   231.75  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+   231.75  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+   231.75  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: cabin call: loaded in 10:48
+INFO  purser: cabin call: loaded in 5:09
+INFO  purser: cabin call: loaded in 2:34
+INFO  purser: boarding complete (three cabin calls)
+INFO  purser: BoardingComplete playing: BoardingComplete

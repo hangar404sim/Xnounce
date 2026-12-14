@@ -104,6 +104,11 @@ Fenix types, and the mode each one is performed in unless a mode tag overrides i
 | SafetyBriefing, AfterTakeoff, CabinService, Decompression | Prerecorded | Cabin PA |
 | CabinSecured | Interphone | Cockpit interphone (§ 4.3) |
 | BoardingMusic | (music) | Cabin music channel |
+| Turbulence, DepartureDelayed (UA types, D-35) | Manual | Cabin PA |
+
+- **UA types:** Fenix has no Turbulence or DepartureDelayed. The UA manual names both (DepartureDelayed when the
+  departure is overdue during boarding; Turbulence on request). Xnounce plays them when the pack has the file and
+  never reports them as missing from a pack.
 
 - Mode tags `[Manual]`, `[Prerecorded]` and `[Interphone]` override the default. Manual and Prerecorded are both
   delivered as cabin PA, because there is no FAP (D-3).
@@ -175,21 +180,23 @@ Durations: a *cabin check* lasts (45 s + 0.35 s × pax) × type factor × (1 ± 
 
 | Event | Fenix trigger | Xnounce trigger |
 |---|---|---|
-| BoardingMusic | Played during boarding | Loops from the start of boarding to BoardingComplete, and from DeboardingStarted to DeboardingComplete. Paused while an announcement plays, then resumed (D-8) |
-| BoardingWelcome | Every 2–6 min during boarding | During boarding (D-1): the first 20–45 s after boarding starts, then every 2–6 min *(tunable)*. When boarding starts is set out in § 4.1a (D-18), or § 4.1c when the aircraft's turnaround service runs |
-| BoardingComplete | Boarding completed | When the aircraft's turnaround service reports the aircraft loaded (§ 4.1c). Otherwise when the modeled boarding time is up (§ 4.1b, D-1), or earlier on beacon on, pushback (groundspeed > 1 kt), an engine running or the slides armed by the user. A cabin call during boarding completes it within 60 s *(tunable)* (§ 4.3a). Door events never complete boarding: aircraft close their doors on their own timers (the ToLiss AUTO doors), and a door set to OPEN or reopened changes nothing |
+| BoardingMusic | Played during boarding | Loops from the start of boarding to BoardingComplete, the waiting stage included (§ 4.1b), and from DeboardingStarted to DeboardingComplete. A track that ends starts again; a pack with several tracks plays them in turn. Paused while an announcement plays, then resumed (D-8). With the setting "Music before boarding" *(off by default)* it starts while the cabin is prepared and plays on into boarding (D-36) |
+| BoardingWelcome | Every 2–6 min during boarding | During boarding (D-1): the first 20–45 s after boarding starts, then every 2–6 min *(tunable)*, until everyone is aboard (not in the waiting stage, § 4.1b). When boarding starts is set out in § 4.1a (D-18) |
+| DepartureDelayed (UA) | — (UA: once per boarding, when the SimBrief departure is 10 min overdue) | Once, when boarding is still running 10 min *(tunable)* after the ETD (§ 4.1b). Only when the pack has the file; the Status tab shows the delay either way (D-35) |
+| BoardingComplete | Boarding completed | When the aircraft's turnaround service reports the aircraft loaded (§ 4.1c). Otherwise at the doors-close time (§ 4.1b): when the loading estimate ends, but not before the ETD − 10 min *(tunable)*. Earlier on beacon on, pushback (groundspeed > 1 kt), an engine running, the slides armed by the user, three cabin calls within 5 s, or a cabin call while the cabin waits for the doors-close time (§ 4.3a). Door events never complete boarding: aircraft close their doors on their own timers (the ToLiss AUTO doors), and a door set to OPEN or reopened changes nothing |
 | ArmDoors | Beacon on, pushback, or engine start | Same, once boarding is complete. Also when the user arms the slides. Waits up to 120 s *(tunable)* for open doors to close |
 | PreSafetyBriefing | About 1 min after the doors are armed | 20–40 s *(tunable)* after the aircraft first moves once boarding is complete (the pushback, or the taxi when there is no push), and at least 60 s *(tunable)* after ArmDoors ends (D-22) |
 | SafetyBriefing | Right after PreSafetyBriefing | Same |
-| CabinSecured (takeoff) | Cabin secured for takeoff | When a cabin check that starts as the SafetyBriefing ends has finished, by interphone (§ 4.3), during the taxi (D-23) |
-| CrewTakeSeats (takeoff) | After the cabin safety check before takeoff | After CabinSecured, on the first *line-up signal*: landing lights ON, strobe ON (not AUTO), or a purser call once the aircraft has taxied (§ 4.2, § 4.3a). A signal during the briefing or the cabin check is kept, and the check then ends within 15 s *(tunable)*. Lights already ON when the cabin is secured count. Without a signal before takeoff thrust it expires (D-23) |
+| CabinSecured (takeoff) | Cabin secured for takeoff | When a cabin check that starts as the SafetyBriefing ends has finished, by interphone (§ 4.3), during the taxi (D-23). A NO SMOKING flick after ArmDoors makes the check quick (§ 4.3a) |
+| CrewTakeSeats (takeoff) | After the cabin safety check before takeoff | After CabinSecured, on the first *line-up signal*: landing lights ON, strobe ON (not AUTO), or a NO SMOKING flick once the aircraft has taxied (§ 4.2, § 4.3a). A signal during the briefing or the cabin check is kept, and the check then ends within 15 s *(tunable)*. Lights already ON when the cabin is secured count. Without a signal before takeoff thrust it expires (D-23) |
 | CabinDim (takeoff) | After crew take seats, during darkness | After CrewTakeSeats, when the sun is below 0° *(tunable)* |
 | *Takeoff thrust* | — | The first of: phase becomes Takeoff while rolling (groundspeed > 5 kt); thrust levers at takeoff thrust (§ 4.2) while rolling with an engine running; the aircraft reports takeoff power (§ 4.2); engines running on ground above 40 kt. Stops any announcement that is playing (D-6) and drops pending pre-takeoff items. The log names the signal that fired |
-| AfterTakeoff | Shortly after passing acceleration altitude | Phase becomes Climb, plus 20–60 s *(tunable)*. At once on the pilots' "crew may leave their seats" signal: a purser call, or a NO SMOKING flick (§ 4.2), while airborne (D-25) |
+| AfterTakeoff | Shortly after passing acceleration altitude | Phase becomes Climb, plus 20–60 s *(tunable)*. At once on the pilots' "crew may leave their seats" signal: a NO SMOKING flick (§ 4.2) while airborne (D-25) |
 | SeatbeltSignOn | Fasten seatbelt signs turned on | Airborne off→on of the sign, steady for 5 s. Suppressed within 3 min of DescentStarted |
 | SeatbeltSignOff | Fasten seatbelt signs turned off | Airborne on→off of the sign, steady for 5 s |
+| Turbulence (UA) | — (UA: on request only) | A cockpit cabin call in the climb or the cruise (§ 4.3a), at most once every 2 min *(tunable)*. Without a Turbulence file in the pack, SeatbeltSignOn plays instead (D-35) |
 | CabinService | Cabin service started (around top of climb) | Phase becomes Cruise, plus 3–10 min *(tunable)*. Skipped if the phase is past Cruise by then, or after a decompression |
-| DescentStarted | Descent started | Phase becomes Descent (or Approach without a Descent phase), plus 30–90 s *(tunable)* |
+| DescentStarted | Descent started | Phase becomes Descent (or Approach without a Descent phase), plus 30–90 s *(tunable)*. At once on a NO SMOKING flick in the cruise, the pilots' top-of-descent signal (D-37) |
 | CabinSecured (landing) | Cabin secured for landing | By interphone when (a) a cabin check that starts when DescentStarted ends has finished, and (b) the phase is Approach or the aircraft is below 10,000 ft AGL *(tunable)* (D-24) |
 | CrewTakeSeats (landing) | After the cabin safety check before landing | After CabinSecured, on a NO SMOKING flick (§ 4.2) or the gear lever down, whichever comes first. A flick before the cabin check ends is kept, and the check then ends within 15 s *(tunable)* (D-24) |
 | CabinDim (landing) | As for takeoff | After CrewTakeSeats (landing), when the sun is below 0° *(tunable)* |
@@ -202,69 +209,73 @@ Durations: a *cabin check* lasts (45 s + 0.35 s × pax) × type factor × (1 ± 
 | Decompression | Passenger oxygen masks deployed above 10,000 ft | Same. Pre-empts everything: playback stops, the queue empties, and CabinService is cancelled for the flight |
 
 ### 4.1a When boarding starts
-- **Fenix:** boarding is simulated by the aircraft; when it starts is not published.
-- **Xnounce** (D-18, D-19), with the setting "Boarding starts" *(tunable)*:
-  - **SimBrief schedule** (default): boarding starts at the *boarding time*, ETD minus a lead time, where the ETD is
-    the OFP's `est_out` (§ 4.2a) and the clock is X-Plane's zulu time. The comparison is on the UTC time of day,
-    wrapped to ± 12 h, because X-Plane has no year.
-    - **Lead time** = type minimum + (type maximum − type minimum) × load, plus a random ± 1 min *(tunable)*, rolled
-      once per flight. Load = passengers ÷ seats, clamped to 0…1. Passengers: the aircraft's passenger count, else
-      the OFP `pax_count`. Seats: the OFP `max_passengers`, else the type default. The ranges and default seats of
-      each type are in its aircraft document (ToLiss A320: 30–37 min, 180 seats; `aircraft/toliss.md` § 1).
-    - **Plan seen before the boarding time:** nothing plays until then, even if a door is already open.
-      At the boarding time, boarding starts if the aircraft is at the gate (on ground, engines off, not moving). The
-      doors don't have to be open, even if the aircraft has already opened a door on its own (the ToLiss AUTO door).
-      Without AC power the audio holds (D-13).
-    - **Plan first seen after the boarding time** (a late load or a late OFP), or **no valid plan** (no simbrief_hub,
-      no OFP, or the OFP failed its check): the doors rule below.
-    - **Clock check:** a boarding time more than 60 min *(tunable)* ahead when the plan is first evaluated means the
-      X-Plane clock doesn't match the OFP (for example, the sim is set to another time of day). The doors rule
-      applies, the OFP still selects the Airline Pack, and the Status tab says so. A jump of the X-Plane zulu clock
-      by more than 5 min before boarding starts evaluates the plan again, so setting the clock later is picked up.
-    - A new OFP before boarding starts re-times the boarding. After the turnaround (§ 4.4), the next leg is timed
-      from the OFP the same way.
-  - **Doors open:** boarding starts at the gate (on ground, engines off, not moving) once there has been AC power for
-    15 s *(tunable)* while a passenger door is open, or has been open at this gate since the aircraft loaded (or since
-    the turnaround). The second case covers a door the aircraft closes on its own timer before it is powered (the
-    ToLiss AUTO door).
-  - **Cabin call only:** boarding starts only on a cabin call.
-  - In every mode a cabin call button at the gate starts boarding at once (§ 4.3a).
+- **Fenix:** boarding is simulated by the aircraft; when it starts is not published. **UA:** GSX's boarding state,
+  otherwise the logo light on the ground with the beacon off.
+- **Xnounce** (D-18, D-34): boarding starts only when the pilots or the aircraft start it, at the gate (on ground,
+  engines off, not moving). The first of these, in this order, starts it:
+  1. **The aircraft's turnaround service** starts boarding the passengers (§ 4.1c; the 737 EFB's Airside Services).
+  2. **A payload change:** the passengers or the cargo the aircraft reports (§ 4.2) change: the pilots loaded the
+     aircraft on the 737 EFB's payload page or the ToLiss ISCS. The payload is watched only once it has been steady
+     for 30 s at the gate, so what the aircraft restores when it loads, and what changes during deboarding, never
+     count.
+  3. **NO SMOKING flicked twice** (§ 4.2) within 20 s *(tunable)*, with AC power. On the 737 the switch may be
+     labelled CHIME (the EFB's option); it is the same switch.
+  - While the turnaround service runs but hasn't started boarding, 2 and 3 are logged and ignored: the service
+    leads.
+  - Without any of them boarding doesn't start: no SimBrief time, open door or cabin call starts it. Advance (the
+    window's Play now) still does.
+  - **Start-by hint:** before boarding, with a usable SimBrief plan, the Status tab reads "Start boarding by
+    HH:MMZ": the ETD − 10 min *(tunable)* − cabin preparation − the loading estimate for the planned load (§ 4.1b).
+    Cabin preparation (cleaning and catering) is 5 min *(tunable)* × the type factor; it counts only in this hint.
+  - **The ETD** is the OFP's `est_out` (§ 4.2a), compared with X-Plane's zulu time on the UTC time of day, wrapped to
+    ± 12 h because X-Plane has no year. **Clock check:** an ETD more than 180 min *(tunable)* away from X-Plane's
+    zulu time means the X-Plane clock doesn't match the OFP (the sim is set to another time of day, say). The plan
+    is then not used for timing, the Status tab says so, and the OFP still selects the Airline Pack. A jump of the
+    zulu clock evaluates the plan again.
 
 ### 4.1b How long boarding takes
 - **Fenix:** boarding is a simulated passenger flow; BoardingComplete plays when it ends.
-- **Xnounce** (D-1, D-12, D-19) models the length when boarding starts:
-  - **Natural length** D = (300 s + 6 s × pax) × type factor × (1 ± 15 % random) *(base and per-pax tunable)*. Pax:
-    the aircraft's passenger count, else the OFP `pax_count`. About 17 min for 121 passengers on the A320.
-  - **With a valid SimBrief plan** ("Boarding starts" = SimBrief schedule, and the clock check passed) boarding aims
-    to complete 10 min *(tunable)* before the ETD: the length is the
-    time to that target, but at most 1.5 × D and at least 5 min *(tunable)*. Boarding that starts on schedule follows
-    the schedule, even when that is shorter than D.
-    - When boarding starts more than a minute after the SimBrief boarding time (a late load, or an ETD that was
-      already close, for example because the SimBrief OBT was left at its default of 30 min after dispatch) and the
-      time to the target is shorter than D, boarding is shortened and the Status tab warns: "Boarding shortened to
-      9 min: the SimBrief ETD is only 19 min away. Set the OBT later in SimBrief for a full boarding."
-    - When the ETD has already passed, boarding takes the 5-min minimum, with the same kind of warning.
-    - A new OFP during boarding re-times the end, never to less than 60 s from now.
-  - **Without a plan** (or in the other "Boarding starts" modes): D, at least 5 min.
-  - BoardingComplete fires when the time is up, whatever the doors are doing. Beacon, pushback, an engine running,
-    the slides armed, a cabin call (§ 4.3a) or Advance end boarding sooner.
+- **Xnounce** (D-1, D-12, D-19): unless the aircraft's turnaround service runs the boarding (§ 4.1c), the purser
+  estimates when the aircraft is loaded as boarding starts. The **loading estimate** is the longest of:
+  - **Passengers:** (300 s + 6 s × pax) × type factor × (1 ± 15 % random) *(base and per-pax tunable)*. Pax: the
+    aircraft's passenger count, else the OFP `pax_count`. About 17 min for 121 passengers on the A320.
+  - **Refuelling:** the fuel still to load (the OFP's planned ramp fuel minus the fuel on board) at 10 kg/s
+    *(tunable)*. Nothing without the OFP's fuel figure.
+  - **Cargo:** the cargo the aircraft reports, else the OFP freight, at 2.5 kg/s *(tunable)*.
+  
+  and at least 5 min *(tunable)*. The aircraft is **loaded** that long after boarding starts.
+  - **Doors close** (BoardingComplete) at the later of: loaded, and the ETD − 10 min *(tunable)* when the plan is
+    usable (§ 4.1a). Without a usable plan the doors close when the aircraft is loaded.
+  - **Waiting:** loaded before the doors-close time, the cabin waits. The welcomes stop, the boarding music plays
+    on, and the Status tab reads "Everyone aboard: doors close at HH:MMZ".
+  - **Delay:** loaded after the ETD − 10 min, boarding runs until the aircraft is loaded and the Status tab reads
+    "Boarding, delayed N min" (N: how much later than the ETD − 10 min the doors will close). When boarding is still
+    running 10 min *(tunable)* after the ETD, DepartureDelayed plays once if the pack has it (D-35).
+  - A new OFP during boarding recomputes the refuelling and the doors-close time.
+  - A cabin call halves the remaining loading time; three within 5 s, or one while the cabin waits, close the doors
+    now (§ 4.3a). Beacon, pushback, an engine running, the slides armed and Advance also end boarding sooner.
   - After BoardingComplete, a door that is opened again doesn't restart boarding. ArmDoors still waits for the doors
     to close (§ 4.1).
 
 ### 4.1c Following the aircraft's turnaround service
 - **Fenix:** the aircraft simulates boarding and deboarding; the purser follows it.
 - **Xnounce** (D-29): when the aircraft runs a turnaround service of its own (the 737's EFB *Airside Services*,
-  `aircraft/zibo737.md` § 7), the purser follows it instead of its own model. Xnounce starts no service itself.
+  `aircraft/zibo737.md` § 5), the purser follows it instead of its own estimate. Xnounce starts no service itself.
   - **Boarding starts** when the service starts boarding the passengers. On the 737 the EFB asks the pilots to set the
     NO SMOKING switch, and boarding begins when the switch is ON or AUTO after having been OFF while the service runs,
     or the CHIME is ON. Xnounce reads the same rule. If it missed the switch (it loaded late, for example), the first
     passenger counted on board starts boarding.
-  - **BoardingComplete** when the service reports the aircraft loaded. The modeled boarding end (§ 4.1b), the
-    schedule (§ 4.1a) and the cabin call's quicker boarding (D-21) don't apply. Beacon, pushback, an engine running
-    and Advance still complete boarding.
+  - **A boarding already started** by another trigger (§ 4.1a) switches to following the service as soon as the
+    service runs, so the loading estimate can't end it while the service still prepares (Run3(XN)). The music and
+    the welcomes go on; the loading estimate is dropped.
+  - **BoardingComplete** at once when the service reports the aircraft loaded: the service closes the doors itself,
+    so the doors-close time (§ 4.1b) doesn't apply, nor does the cabin call's halving. Three cabin calls, beacon,
+    pushback, an engine running and Advance still complete boarding.
+  - **Preparation:** while the service prepares the aircraft (cleaning, catering, fuel) before it boards, the music
+    before boarding may play (§ 4.1, D-36).
   - **Deboarding** starts when the service starts deboarding and completes when it has finished. Without that signal
     (the service was stopped at the stand), the rules of § 4.1 apply.
-  - The service is followed only from the moment it runs; a flight where it doesn't run uses §§ 4.1a–4.1b as before.
+  - A service that stops during boarding hands the boarding to the loading estimate, timed from the start.
 
 ### 4.2 Sim inputs
 The purser reads one snapshot of the simulator per tick (`SimState`). X-Plane's own values (position, speeds,
@@ -288,7 +299,8 @@ are off.
 - **Ground spoilers:** out, in, or unknown.
 - **Line-up lights:** landing lights ON (not merely extended) and the strobe switch at ON (AUTO doesn't count).
 - **NO SMOKING flick:** the NO SMOKING signs go lit → unlit → lit, unlit for at most 10 s *(tunable)*. The pilots use
-  it to signal the cabin (D-25). Seatbelt sign changes are not flicks; they stay SeatbeltSignOn/Off.
+  it to signal the cabin (§ 4.3a). Two flicks within 20 s *(tunable)* are a *double flick* (§ 4.1a). Seatbelt sign
+  changes are not flicks; they stay SeatbeltSignOn/Off.
 - **Gear lever:** down or up.
 - **Taxied:** after ArmDoors, on the ground with an engine running above 5 kt.
 - **Refueling:** on the ground, total fuel mass rising by more than 2 kg/s and less than 150 kg/s *(both tunable)*
@@ -305,6 +317,10 @@ are off.
   cockpit ends and its cabin runs (§ 4.5).
 - **Satellite antenna:** whether one is fitted (D-5).
 - **Passengers:** the number on board, when the aircraft knows it.
+- **Payload:** one number for what the pilots have loaded (passengers and cargo, in the aircraft's own units), when
+  the aircraft knows it. Only its changes count (§ 4.1a).
+- **Cargo:** the cargo on board in kg, when the aircraft knows it (§ 4.1b).
+- **Fuel:** the total fuel on board (X-Plane's), for refuelling and the loading estimate.
 
 ### 4.2a SimBrief OFP
 - **Fenix:** the active Airline Pack follows the flight number; Fenix doesn't read SimBrief for the cabin.
@@ -326,8 +342,8 @@ are off.
   - On the ground within 5 NM *(tunable)* of the destination, the Status reads "arrived at LFMN".
   - An OFP with a new `sbh/seqno` that arrives meanwhile is the next leg's: the Status names it, and it is checked
     as above once the aircraft is on the ground at its origin.
-- **Used for:** the boarding time (§ 4.1a), the Airline Pack (§ 1.4) and the next flight when the turnaround is off
-  (§ 4.4). The CDM TOBT is not used.
+- **Used for:** the doors-close time, the delay and the start-by hint (§ 4.1a–b), the Airline Pack (§ 1.4) and the
+  next flight when the turnaround is off (§ 4.4). The CDM TOBT is not used.
 - **The simbrief_hub datarefs:** simbrief_hub (hotbso, LGPL-2.1, v2.3.3 on this machine) downloads the SimBrief OFP and publishes it. Xnounce reads:
 
   | Dataref | Type | Content |
@@ -339,6 +355,8 @@ are off.
   | `sbh/origin`, `sbh/destination` | bytes | ICAO codes |
   | `sbh/pax_count`, `sbh/max_passengers` | bytes | passengers planned, seats of the airframe (text numbers) |
   | `sbh/aircraft_icao` | bytes | OFP aircraft type (logged when it doesn't match) |
+  | `sbh/fuel_plan_ramp`, `sbh/freight` | bytes | planned ramp fuel and freight, in the OFP's units (text numbers) |
+  | `sbh/units` | bytes | the OFP's weight units, `kgs` or `lbs` |
 
   The byte datarefs return no data until the first download. They are not NUL-terminated; `DataRef::getString` handles
   that.
@@ -360,38 +378,49 @@ knob's rotation; § 4.2), never below 0.15.
   enough, D-33): the cockpit chime sounds once and the message plays on the cockpit headset bus about 2 s later,
   without an answer and without retries, at the interphone volume setting alone. It expires like any other item.
 
-### 4.3a Cockpit cabin call buttons
+### 4.3a The pilots' signals: cabin call buttons and the NO SMOKING flick
 - **Fenix:** call buttons expedite some long-running purser actions: the safety briefing and the cabin safety
   checks before takeoff and landing. The purser completes the current action much faster than in real life, so
   CABIN READY comes sooner.
-- **Xnounce:** the purser calls are the cockpit's cabin call buttons, which each aircraft lists with its commands (on
-  the ToLiss, the overhead CALLS panel: `aircraft/toliss.md` § 4). A button that calls the ground mechanic is only
-  logged. Xnounce observes them with pass-through command handlers that always let the aircraft handle the press.
-  A call:
-  1. **At the gate before boarding** (on ground, engines off, AC power): starts boarding (D-18).
-  2. **During boarding:** boarding completes within 60 s *(tunable)* of the call (D-21).
-  3. **After ArmDoors, before the aircraft has taxied (§ 4.2):** the cabin check before takeoff takes at most 15 s
-     *(tunable)* from the call, or from the end of the safety briefing if the call came first. The briefing audio
-     itself plays to the end.
-  4. **Once taxied, before takeoff:** the line-up signal (§ 4.1, D-23): CrewTakeSeats and CabinDim follow
-     CabinSecured. A cabin check still running ends within 15 s.
-  5. **Airborne, before AfterTakeoff has played:** AfterTakeoff plays now (D-25).
-  6. **After the descent starts and before the landing calls:** the same as 3 for the cabin check before landing.
-     CabinSecured still waits for the approach phase or the ready height, and CrewTakeSeats for a NO SMOKING flick
-     or the gear down.
+- **Xnounce** splits the pilots' signals in two (D-21, D-25, D-35, D-37): the cabin call buttons call the crew's
+  attention, and the NO SMOKING flick (§ 4.2) gives the routine cues.
+- **Cabin call buttons:** the cockpit's cabin call buttons, which each aircraft lists with its commands (on the
+  ToLiss, the overhead CALLS panel: `aircraft/toliss.md` § 4; on the 737, ATTEND). A button that calls the ground
+  mechanic is only logged. Xnounce observes them with pass-through command handlers that always let the aircraft
+  handle the press, and counts every press. A call never starts boarding. A call:
+  1. **During boarding, on Xnounce's loading estimate:** the remaining loading time is halved (§ 4.1b). While the
+     aircraft's turnaround service boards (§ 4.1c), a single call is only logged.
+  2. **While the cabin waits for the doors-close time:** BoardingComplete now.
+  3. **Three calls within 5 s,** during boarding or while the cabin waits: BoardingComplete now, also while the
+     turnaround service boards.
+  4. **Airborne, in the climb or the cruise** (before the descent starts): Turbulence (§ 4.1), at most once every
+     2 min *(tunable)*; without a Turbulence file, SeatbeltSignOn.
+  5. **After the descent starts and before the landing calls:** the cabin check before landing takes at most 15 s
+     *(tunable)* from the call, or from the end of DescentStarted if the call came first. CabinSecured still waits
+     for the approach phase or the ready height, and CrewTakeSeats for a NO SMOKING flick or the gear down.
 
-  Otherwise a call does nothing; Xnounce logs every press.
+  Otherwise a call does nothing; Xnounce logs every press. The cabin's call to the cockpit (§ 4.3) is unchanged.
+- **NO SMOKING flick:**
+  1. **At the gate before boarding:** a double flick starts boarding (§ 4.1a). A single one is only logged.
+  2. **After ArmDoors, before the aircraft has taxied (§ 4.2):** the cabin check before takeoff takes at most 15 s
+     *(tunable)* from the flick, or from the end of the safety briefing if the flick came first. The briefing audio
+     itself plays to the end.
+  3. **Once taxied, before takeoff:** the line-up signal (§ 4.1, D-23): CrewTakeSeats and CabinDim follow
+     CabinSecured. A cabin check still running ends within 15 s.
+  4. **Airborne, before AfterTakeoff has played:** AfterTakeoff now (D-25).
+  5. **In the cruise** (the Cruise phase, after AfterTakeoff, before the descent starts): top of descent (D-37).
+     DescentStarted now, the descent is entered for the landing calls, and a CabinService that hasn't played is
+     dropped. A flick in the climb after AfterTakeoff signals nothing.
+  6. **After the descent starts, before the landing calls:** the seats-for-landing signal (D-24).
 
 ### 4.4 Flight life cycle
 - **Flight complete** (setting "Turnaround" off, the default, D-26): after DeboardingComplete the stage is "Flight
   complete" and nothing more plays. A new SimBrief OFP (a new `sbh/seqno`) that passes the origin check here starts
-  the next flight: the purser resets, pack resolution is unlocked, and boarding follows the OFP (§ 4.1a). A situation
+  the next flight: the purser resets, pack resolution is unlocked, and boarding starts on a trigger (§ 4.1a). A situation
   load, a teleport or an aircraft reload also starts a new flight.
 - **Turnaround** (setting on): after DeboardingComplete, the purser resets for the next leg. Pack resolution is
-  unlocked again. With an OFP for the next leg (its origin is this airport and its boarding time is still ahead) the
-  next boarding follows the schedule (§ 4.1a). Otherwise the doors rule applies with a gap: the next boarding starts
-  300 s later *(tunable)* if a door has been open at this gate since the turnaround (ToLiss's AUTO door may have
-  closed again by then), or as soon as a door closes and opens again. The variant keeps its value (§ 3.4).
+  unlocked again. The next boarding starts on a trigger (§ 4.1a): the turnaround service, the next load, or a double
+  flick. An OFP for the next leg times its doors close. The variant keeps its value (§ 3.4).
 - **Starting mid-flight:** the state is taken 10 s after the plugin activates (or after a situation load), because
   X-Plane may still be settling the aircraft (Run2 showed 0.7 kt on the first tick). Every event that would already
   have happened is then marked done, so nothing fires late:
@@ -439,18 +468,23 @@ knob's rotation; § 4.2), never below 0.15.
 ### 4.6 The PA system's sound
 - **Fenix:** plays the pack's recordings as they are.
 - **Xnounce** (D-31): the setting "PA system" *(tunable)*: **Modern** (default) plays the recordings as they are.
-  **Worn** and **Old** play them through an older cabin PA: a small loudspeaker's band (Worn 250–5,000 Hz, Old
-  420–3,300 Hz) with its resonance, an amplifier driven into soft clipping, hiss, a 400 Hz mains hum with its
-  harmonics and crackle; Old adds short dropouts (about 2.5 a minute, 60–150 ms) and a burst of feedback in the first
-  0.4 s. Crackle is soft ticks, not clicks, and the hiss and hum fade in and out with the recording. The level is
-  matched to the recording's, through a soft limiter (never hard clipping). **Random per airframe** picks Modern, Worn
+  **Worn** and **Old** play them through an older cabin PA: a small loudspeaker's band with its resonance, an
+  amplifier driven into soft clipping, hiss, a 400 Hz mains hum with its harmonics and crackle; Old adds short
+  dropouts (about 3 a minute at full wear, 60–150 ms) and a burst of feedback in the first 0.4 s. **PA wear**
+  *(tunable, 0–100 %, 70 % by default)* sets how far the sound is from a clean PA: every part grows from none at 0 %
+  (the recording as it is) to the preset at 100 %, fastest at first. The band narrows from 60–12,000 Hz to Worn
+  380–3,400 Hz and Old 550–2,600 Hz at 100 %; at the default 70 % it is about Worn 320–3,800 Hz and Old
+  450–3,000 Hz, so both presets are clearly audible (1.0.0-rc.5 made them stronger than rc.3's Worn 250–5,000 Hz
+  and Old 420–3,300 Hz, Run3(XN)). Crackle is soft ticks, not clicks, and the hiss and hum fade in and out with the
+  recording. The level is matched to the recording's, through a soft limiter (never hard clipping). **Random per airframe** picks Modern, Worn
   or Old from the tail number, so each aircraft keeps its PA. The same file on the same airframe always sounds the
   same. A change of preset applies from the next sound that starts.
-  - **Loudness** *(tunable: on by default)*: every announcement is brought to the same loudness (a gated, weighted
-    RMS level, −18 dBFS), and the boarding music to its own (−20 dBFS), so a pack's quiet recordings are not lost.
+  - **Boost quiet audio** *(tunable: off by default)*: announcements quieter than −18 dBFS (a gated, weighted RMS
+    level) are raised to it, and boarding music quieter than −20 dBFS to that, by at most 15 dB, so a pack's quiet
+    recordings are not lost. Louder recordings are never lowered. Off, every recording plays at its own level.
   - **Cabin acoustics** *(tunable: on by default)*, for every preset: the PA sounds like a cabin's ceiling speakers,
-    not a small speaker at the ear. It gains some body below about 220 Hz (Worn and Old open their band down to 170
-    and 280 Hz for it), plays in stereo with the short reflections of speakers spread along the cabin, and a small
+    not a small speaker at the ear. It gains some body below about 220 Hz (Worn and Old open their band down to about 180
+    and 280 Hz for it at the default wear), plays in stereo with the short reflections of speakers spread along the cabin, and a small
     room (about 0.5 s). The muffled voice through the cockpit door stays dry.
   - Starting, stopping and pausing a sound fade over 30 ms, so they never click.
   - Scope: announcements and boarding music. The interphone and the call buzzer stay clean.
@@ -503,7 +537,7 @@ knob's rotation; § 4.2), never below 0.15.
 ## 5. Deviations from Fenix
 | Id | Deviation | Why |
 |---|---|---|
-| D-1 | Boarding lasts a modeled time (§ 4.1b), not a simulated passenger flow. Door events, including ToLiss's AUTO door closing on its timer, never complete it | ToLiss doesn't simulate boarding, and its AUTO doors close about 13 min after the aircraft loads whatever the boarding is doing (probe flight Run1) |
+| D-1 | Boarding follows the aircraft's turnaround service when it runs; otherwise a loading estimate (§ 4.1b), not a simulated passenger flow. Door events, including ToLiss's AUTO door closing on its timer, never complete it | ToLiss doesn't simulate boarding, and its AUTO doors close about 13 min after the aircraft loads whatever the boarding is doing (probe flight Run1) |
 | D-2 | `[Overwater]` comes from the livery config or a manual per-flight toggle | No land/water data along the route in X-Plane or ToLiss |
 | D-3 | No FAP: Manual and Prerecorded are both cabin PA. No CABIN READY indication, EFB wallpaper or FAP screensaver | ToLiss has no FAP |
 | D-4 | Any ICAO type designator is an aircraft tag. Family tags are hierarchical and the most specific is preferred | Community packs tag A21N, A20N, B738… |
@@ -520,19 +554,23 @@ knob's rotation; § 4.2), never below 0.15.
 | D-15 | Darkness is decided by sun elevation | Fenix says "hours of darkness" without a definition |
 | D-16 | Time-of-day tags use X-Plane's local time | X-Plane provides it at the aircraft position |
 | D-17 | No purser actions on aircraft without a cabin actions module (the ToLiss): no slides, cabin lights, lavatories or doors. No FAP pre-recorded playback anywhere. On the 737, D-30 replaces this | Announcements first. Actions come through the `CabinActions` interface per aircraft |
-| D-18 | Boarding starts at the SimBrief boarding time (ETD − lead time); after a late load, without a valid OFP, or when the boarding time is more than 60 min ahead (clock mismatch), once a door is or has been open at the gate with AC power for 15 s; at once on a cabin call button. Settings: doors open only, or cabin call only (§ 4.1a) | Owner's choice: ToLiss has no boarding trigger, and real boarding starts 30–40 min before departure |
-| D-19 | The boarding lead time model: a per-type range, positioned by the load factor (§ 4.1a). With a plan, boarding aims to complete 10 min before the ETD and is shortened, with a warning, when the ETD is too close (§ 4.1b) | Owner's choice; Fenix doesn't publish its model. SimBrief's default OBT (30 min after dispatch) often leaves too little time |
+| D-18 | Boarding starts only on a trigger: the aircraft's turnaround service boarding, a payload change at the gate, or NO SMOKING flicked twice with AC power, in that order (§ 4.1a). No SimBrief time, open door or cabin call starts it | Owner's choice (Run3(XN), 1.0.0-rc.5): the pilots decide when boarding starts; the SimBrief ETD is a target, not a start time. Replaces the SimBrief schedule and the doors rule of rc.1–rc.4 |
+| D-19 | The loading estimate is the longest of passengers, refuelling and cargo; the doors close at the later of loaded and the ETD − 10 min. Early, the cabin waits with the music; late, it is a delay with DepartureDelayed at the ETD + 10 min. Before boarding the Status shows a start-by time (§ 4.1a–b) | Owner's choice (Run3(XN)): a short ground stay shouldn't force a rushed boarding, and a long one shouldn't leave the doors closed early. Fenix doesn't publish its model |
 | D-20 | An estimated phase replaces APPhase when the FMGS was never initialized (§ 4.2) | Without it no flight-phase event would fire; Fenix assumes an initialized FMGS |
-| D-21 | A cabin call during boarding completes it within 60 s (§ 4.3a) | Owner's choice; Fenix expedites only the safety briefing and the cabin checks |
+| D-21 | A cabin call during boarding halves the remaining loading time; three within 5 s, or one while the cabin waits for the doors-close time, complete boarding now (§ 4.3a). A call never starts boarding | Owner's choice (Run3(XN)): the call button is the pilots' shortcut for a shorter ground stay, unlike real life; Fenix expedites only the safety briefing and the cabin checks |
 | D-22 | The safety briefing starts 20–40 s after the aircraft first moves once boarding is complete, and at least 60 s after ArmDoors (§ 4.1) | Owner's choice (Run2): 1 min after ArmDoors, half the briefing was over before the pushback tug was connected |
-| D-23 | Before takeoff, CabinSecured comes when the cabin check ends (during the taxi); CrewTakeSeats and CabinDim wait for a line-up signal (landing lights ON, strobe ON, or a purser call once taxied) and expire without one (§ 4.1, § 4.3a) | Owner's choice (Run2): all three played right after engine start, 11 min before takeoff. Crews are called to their seats at line-up |
+| D-23 | Before takeoff, CabinSecured comes when the cabin check ends (during the taxi); CrewTakeSeats and CabinDim wait for a line-up signal (landing lights ON, strobe ON, or a NO SMOKING flick once taxied) and expire without one (§ 4.1, § 4.3a) | Owner's choice (Run2): all three played right after engine start, 11 min before takeoff. Crews are called to their seats at line-up. The flick replaced the cabin call in 1.0.0-rc.5 |
 | D-24 | Before landing, CabinSecured comes when the cabin check ends in the approach window; CrewTakeSeats and CabinDim wait for a NO SMOKING flick or the gear down (§ 4.1) | Owner's choice (Run2): the landing calls came at 10,000 ft, 9 min before touchdown |
-| D-25 | Pilot signals: a purser call while airborne or a NO SMOKING flick plays AfterTakeoff at once ("crew may leave their seats") (§ 4.1, § 4.2) | Owner's choice: airlines signal the cabin with a chime or a sign flick |
+| D-25 | Pilot signals: a NO SMOKING flick while airborne before AfterTakeoff plays it at once ("crew may leave their seats"); a cabin call in the climb or cruise is a Turbulence call instead (§ 4.1, § 4.3a) | Owner's choice: airlines signal the cabin with a sign flick; the call button is for the crew's attention (Run3(XN)) |
 | D-26 | The turnaround is a setting, off by default. Off, the flight ends after DeboardingComplete, and a new SimBrief OFP from this airport starts the next one (§ 4.4) | Owner's choice: not everyone flies legs back to back |
 | D-27 | The session variant is picked from the variants the pack has, not from 0…max, and when neither V nor 0 has a fitting file for an announcement, another variant's file plays (§ 3.4) | Owner's choice (0.3.1): BAW has ArmDoors, BoardingComplete and DisarmDoors only as `[1]`–`[3]`, AfterTakeoff and PreSafetyBriefing only as `[1]`–`[2]`. Rolling 0 (one session in four) or 3 silenced them |
 | D-28 | When no file of an announcement fits the time of day, the file for the nearest time of day plays (§ 3.3) | Owner's choice (0.3.1): BAW has BoardingWelcome, AfterLanding and AfterTakeoff for Morning, Afternoon and Evening only, so a night flight had none of them. Fenix skips them |
-| D-29 | The purser follows the aircraft's own turnaround service when it runs (§ 4.1c): boarding starts on its NO SMOKING rule (or the first passenger), BoardingComplete when it reports the aircraft loaded, deboarding with its deboarding. Xnounce starts no service | Owner's choice (Run1(XN)): the EFB's Airside Services drives the loading the most realistic way; Xnounce's model ended boarding 12 min after the last passenger was on board |
+| D-29 | The purser follows the aircraft's own turnaround service when it runs (§ 4.1c): boarding starts on its NO SMOKING rule (or the first passenger), also when boarding had already started from another trigger; BoardingComplete at once when it reports the aircraft loaded; deboarding with its deboarding. Xnounce starts no service | Owner's choice (Run1(XN)): the EFB's Airside Services drives the loading the most realistic way. Run3(XN): a cabin call started boarding first, the service's "loaded" was ignored and BoardingComplete never played |
 | D-30 | Cabin actions (§ 4.7) are opt-in per action and off by default; on the 737 only the doors (closed at BoardingComplete, the forward left opened after DisarmDoors, airstairs stowed first) and the cabin lights (white medium for a night cabin service, until DescentStarted). No slide arming (the 737 has none to arm), no lavatory locks, no CABIN READY (the 737 sets its own). The aircraft's own crew announcements are silenced under their own setting (D-32); Xnounce waits while the aircraft's own announcement plays | Owner's choice (1.0.0): acting on the aircraft must be the user's choice. The 737 can't arm slides or lock lavatories, and it ignores plugins writing its CABIN READY. White medium (not BRT) for a night service is the owner's choice |
-| D-31 | The PA system's sound: Worn and Old presets, Random per airframe, loudness levelling, cabin acoustics, and the power cut-out on an AC transfer; the boarding music survives a power loss shorter than 3 s (§ 4.6) | Owner's choice (1.0.0): an older airframe's PA should sound like one, and a real PA drops out when the power moves to another source. Run1(XN): pack recordings differ by 9 dB, and the dry recordings sounded like "an airpod speaker" |
+| D-31 | The PA system's sound: Worn and Old presets with a PA wear amount, Random per airframe, an optional boost of quiet recordings, cabin acoustics, and the power cut-out on an AC transfer; the boarding music survives a power loss shorter than 3 s (§ 4.6) | Owner's choice (1.0.0): an older airframe's PA should sound like one, and a real PA drops out when the power moves to another source. Run1(XN): pack recordings differ by 9 dB, and the dry recordings sounded like "an airpod speaker". Run3(XN): levelling every pack raised the loud ones too, so the boost is opt-in and never lowers a file |
 | D-32 | Silencing the aircraft's own cabin crew announcements is on by default (the only aircraft action that is), and leaves the captain's announcements playing (§ 4.7) | Owner's choice (Run1(XN)): the LevelUp's crew announcements overlapped Xnounce's. It only mutes sounds; it moves nothing on the aircraft |
-| D-33 | On the Zibo and LevelUp 737 the cabin's interphone call is not answered: one chime, then the message on the cockpit headset (§ 4.3). The cockpit cabin call button (ATTEND) keeps every use of § 4.3a | Owner's choice (Run2(XN)): cabin calls to the cockpit aren't common at US carriers, and the 737's audio panels have no interphone reception to answer with |
+| D-33 | On the Zibo and LevelUp 737 the cabin's interphone call is not answered: one chime, then the message on the cockpit headset (§ 4.3). The cockpit cabin call button (ATTEND) has the uses of § 4.3a, as the ToLiss's | Owner's choice (Run2(XN)): cabin calls to the cockpit aren't common at US carriers, and the 737's audio panels have no interphone reception to answer with |
+| D-34 | A payload change at the gate and a NO SMOKING double flick are boarding triggers (§ 4.1a) | Owner's choice (Run3(XN)): the EFB or ISCS load, or the sign, is how the pilots ask for boarding when no turnaround service runs |
+| D-35 | The UA types DepartureDelayed (once, 10 min after the ETD while still boarding) and Turbulence (a cabin call in the climb or cruise, SeatbeltSignOn without a file) (§ 2, § 4.1) | Owner's choice (Run3(XN)): delays and turbulence need a crew call; UA packs carry them |
+| D-36 | Music before boarding *(setting, off)*: from the turnaround service's preparation, else from AC power with a door open at the gate, into boarding (§ 4.1) | Community request (Run3(XN)): music while the crew prepares the cabin |
+| D-37 | A NO SMOKING flick in the Cruise phase is the top-of-descent signal: DescentStarted at once (§ 4.3a) | Owner's choice (Run3(XN)): the flick gives the routine cues |

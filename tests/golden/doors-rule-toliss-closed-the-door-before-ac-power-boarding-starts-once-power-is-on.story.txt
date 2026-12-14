@@ -1,9 +1,0 @@
-# doors rule: ToLiss closed the door before AC power: boarding starts once power is on
-     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-   385.50  note   boarding started (AC power on, a door was open at this gate), complete in 22:37
-   385.50  out    music on
-   385.50  state  Boarding | PreFlight | boarding 385.50..1743.05 | attempt 1 | now -
-   385.50  next   BoardingWelcome in 0:39 | BoardingComplete in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
---- log ---
-INFO  purser: boarding started (AC power on, a door was open at this gate), complete in 22:37

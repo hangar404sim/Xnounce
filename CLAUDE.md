@@ -27,7 +27,7 @@ docs. The owner tests in X-Plane, reviews, commits and publishes.
    candidate (a prerelease that uses the `x.y.z` section; 1.0.0 is tested this way) (`docs/ARCHITECTURE.md` § 6);
    the owner tags and publishes, never an agent.
 7. **Build and tests:** `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`. Format with
-   `tools/format.sh`. Comments are full sentences in Doxygen form (`docs/DEVELOPING.md` § 5).
+   `tools/format.sh`. Follow the comment guidelines in `docs/DEVELOPING.md` § 5.
 8. **Local data stays local.** Airline Packs, recorded flights and other third-party or personal files live outside
    the repository (`XN_LOCAL_DATA`, `docs/DEVELOPING.md` § 2). Never commit them, and never point the repository's
    files at a local folder.

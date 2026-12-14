@@ -1,0 +1,20 @@
+# music before boarding (D-36): off by default; on, from AC power with a door open or the turnaround service preparing, into boarding
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    45.50  note   music before boarding (AC power with a door open)
+    45.50  out    music on
+    58.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    58.50  state  Boarding | PreFlight | boarding 58.50..1416.05 | attempt 1 | now -
+    58.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    98.50  out    play BoardingWelcome
+    98.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    98.50  state  Boarding | PreFlight | boarding 58.50..1416.05 | attempt 1 | now BoardingWelcome
+    98.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   106.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   106.50  state  Boarding | PreFlight | boarding 58.50..1416.05 | attempt 1 | now -
+   106.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+--- log ---
+INFO  purser: music before boarding (AC power with a door open)
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
+INFO  purser: BoardingWelcome playing: BoardingWelcome

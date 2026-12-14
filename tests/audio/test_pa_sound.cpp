@@ -1,5 +1,6 @@
-// The old-PA sound (pa_effects) and the PA's cut-out on a power transfer
-// (pa_power), VP_SPEC § 4.6.
+// Unit tests for PA audio processing (pa_effects: aging, loudness, soft
+// limiting, cabin acoustics), PA power-transfer cut-outs (pa_power), and
+// DecodeCache PA/music worker behavior (docs/VP_SPEC.md § 4.6).
 #include <doctest/doctest.h>
 
 #include <chrono>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "audio/decode_cache.h"
+#include "audio/decoder.h"
 #include "audio/pa_effects.h"
 #include "audio/pa_power.h"
 #include "support/paths.h"
@@ -20,7 +22,7 @@ namespace {
 
 constexpr int kRate = 44100;
 
-// The developer's local Airline Packs; empty when there are none.
+// Returns the developer's local airline packs directory, or empty when absent.
 std::string packsDir() { return xn::testing::localDir("packs").string(); }
 constexpr double kPi = 3.14159265358979323846;
 
@@ -75,8 +77,8 @@ TEST_CASE("PA presets: Modern is untouched, Random follows the tail number") {
 TEST_CASE("PA sound: a small speaker's band, the same level, repeatable") {
   for (PaPreset p : {PaPreset::Worn, PaPreset::Old}) {
     CAPTURE(static_cast<int>(p));
-    // Low bass and high treble are cut, the voice band passes: three equal
-    // tones in, the voice tone well above the other two out.
+    // Equal-amplitude 80 Hz / 1500 Hz / 9000 Hz mix: bandpass cuts bass and
+    // treble while passing the voice band.
     const auto bass = tone(80, 1.0, 0.1), voice = tone(1500, 1.0, 0.1),
                treble = tone(9000, 1.0, 0.1);
     std::vector<int16_t> mix(bass.size());
@@ -86,12 +88,11 @@ TEST_CASE("PA sound: a small speaker's band, the same level, repeatable") {
     CHECK(levelAt(out, 80) < 0.2 * levelAt(out, 1500));
     CHECK(levelAt(out, 9000) < 0.2 * levelAt(out, 1500));
     const auto mid = agePa(tone(1500, 1.0), kRate, p, 1);
-    // The voice comes out about as loud as it went in.
+    // Mid-band gain stays roughly unity after aging.
     const auto in = tone(1500, 1.0);
     const double ratio = rmsOf(mid, kRate / 2) / rmsOf(in, kRate / 2);
     CHECK(ratio > 0.6);
     CHECK(ratio < 1.6);
-    // The same seed, the same sound; another seed, another sound.
     CHECK(agePa(in, kRate, p, 1) == mid);
     CHECK(agePa(in, kRate, p, 2) != mid);
   }
@@ -104,7 +105,7 @@ TEST_CASE("PA sound: a noise floor with the hum, and no wrap-around") {
   // Silence picks up hiss and hum; Old is noisier than Worn.
   CHECK(rmsOf(worn, kRate / 2) > 20);
   CHECK(rmsOf(old, kRate / 2) > rmsOf(worn, kRate / 2));
-  CHECK(levelAt(old, 400) > 3 * levelAt(old, 600));  // the 400 Hz hum
+  CHECK(levelAt(old, 400) > 3 * levelAt(old, 600));  // Aircraft 400 Hz AC hum.
   // Full-scale input is soft-clipped into range, never wrapped.
   std::vector<int16_t> loud(kRate);
   for (size_t k = 0; k < loud.size(); ++k)
@@ -135,13 +136,13 @@ TEST_CASE("power cut-out: a transfer silences the PA for one to two seconds") {
     for (; t < until; t += 0.02) g = cut.update(t, powered, source, true);
     return g;
   };
-  CHECK(run(5, true, 1) == 1.0f);  // on the GPU
-  run(5.2, true, 2);               // to the APU
+  CHECK(run(5, true, 1) == 1.0f);  // Source 1: GPU.
+  run(5.2, true, 2);               // Transfer to source 2: APU.
   CHECK(cut.gain() == 0.0f);
   CHECK(cut.cutting());
-  CHECK(run(6.0, true, 2) == 0.0f);  // still silent after 0.8 s
-  CHECK(run(7.2, true, 2) == 1.0f);  // back within 2 s and the ramp
-  // A source the aircraft doesn't report never cuts.
+  CHECK(run(6.0, true, 2) == 0.0f);  // Still silent 0.8 s into cut-out.
+  CHECK(run(7.2, true, 2) == 1.0f);  // Restored after 1-2 s cut-out and ramp.
+  // Transitions to/from unknown source (-1) never trigger a cut-out.
   CHECK(run(9, true, -1) == 1.0f);
   CHECK(run(10, true, 3) == 1.0f);
 }
@@ -155,12 +156,13 @@ TEST_CASE("power cut-out: a short loss, a long loss, and the switch") {
     return g;
   };
   run(2, true);
-  CHECK(run(2.3, false) == 0.0f);  // a loss of 0.3 s
-  CHECK(run(2.6, true) == 0.0f);   // stays silent at least a second
+  CHECK(run(2.3, false) == 0.0f);  // 0.3 s power loss.
+  CHECK(run(2.6, true) == 0.0f);   // Brief loss holds silence >= 1 s.
   CHECK(run(4.4, true) == 1.0f);
-  CHECK(run(10, false) == 0.0f);  // no power, no PA
-  CHECK(run(10.5, true) > 0.9f);  // a long failure: back with the power
-  // Off: a transfer never cuts, but without power the PA is still silent.
+  CHECK(run(10, false) == 0.0f);  // Sustained outage keeps PA silent.
+  CHECK(run(10.5, true) > 0.9f);  // Long outage ramps right back with power.
+  // With cut-out simulation disabled (on = false), power loss still silences
+  // PA, but recovery is immediate.
   CHECK(run(11, false, false) == 0.0f);
   CHECK(run(11.3, true, false) > 0.9f);
   CHECK(run(12, true, false) == 1.0f);
@@ -226,7 +228,7 @@ std::vector<int16_t> channel(const std::vector<int16_t>& stereo, int c) {
 
 TEST_CASE(
     "loudness: quiet and loud recordings end at the same level (Run1(XN))") {
-  // RYR: DescentSeatbelts averages -26 dB, BoardingWelcome -17 dB.
+  // Models real pack spread (e.g., -26 dBFS vs -17 dBFS recordings).
   std::vector<int16_t> quiet = speech(4, 0.08), loud = speech(4, 0.45);
   CHECK(loudnessDbfs(loud, kRate) - loudnessDbfs(quiet, kRate) > 8);
   normalizeLoudness(quiet, kRate, -18);
@@ -255,7 +257,7 @@ TEST_CASE("soft limiter: unchanged below the knee, never reaches full scale") {
 TEST_CASE("old PA: no clicks, no hard clipping (Run1(XN))") {
   for (PaPreset p : {PaPreset::Worn, PaPreset::Old}) {
     std::vector<int16_t> in = speech(6, 0.7);
-    in.resize(in.size() + kRate / 10, 0);  // the recording ends in silence
+    in.resize(in.size() + kRate / 10, 0);  // Append 100 ms trailing silence.
     const std::vector<int16_t> out = agePa(in, kRate, p, 99);
     int atLimit = 0;
     for (int16_t v : out) atLimit += std::abs(v) >= 32767;
@@ -272,9 +274,10 @@ TEST_CASE("old PA: no clicks, no hard clipping (Run1(XN))") {
       if (std::fmod(t, 0.33) > 0.27 && std::fmod(t, 0.33) < 0.32)
         maxStep = std::max(maxStep, std::abs(out[k + 1] - out[k]));
     }
-    CHECK(maxStep < 1600);  // under 5 % of full scale
+    CHECK(maxStep < 1600);  // Under 5% of int16 full scale.
   }
-  // The band reaches lower for the cabin acoustics: 200 Hz against 2 kHz.
+  // With cabin acoustics enabled (full = true), agePa preserves more low end
+  // (200 Hz vs 2 kHz) for the downstream room filter.
   std::vector<int16_t> mix = tone(200, 2, 0.15);
   const std::vector<int16_t> hi = tone(2000, 2, 0.15);
   for (size_t k = 0; k < mix.size(); ++k)
@@ -291,21 +294,21 @@ TEST_CASE("cabin acoustics: stereo, the same loudness, some body") {
   const std::vector<int16_t> out = cabinAcoustics(in, kRate);
   REQUIRE(out.size() == 2 * in.size());
   const std::vector<int16_t> l = channel(out, 0), r = channel(out, 1);
-  CHECK(l != r);  // the reflections differ per ear
+  CHECK(l != r);  // Asymmetric early reflections differ between L and R.
   const double inDb = 20 * std::log10(rmsOf(in));
   CHECK(20 * std::log10(0.5 * (rmsOf(l) + rmsOf(r))) ==
         doctest::Approx(inDb).epsilon(0.03));
-  CHECK(cabinAcoustics(in, kRate) == out);  // repeatable
-  // More weight below 220 Hz than above it, compared with the input.
+  CHECK(cabinAcoustics(in, kRate) == out);
+  // Both low (150 Hz) and high (2000 Hz) tones pass and keep their input level.
   const std::vector<int16_t> t = tone(150, 2, 0.1);
   const std::vector<int16_t> hi = tone(2000, 2, 0.1);
   const double lowGain =
       levelAt(channel(cabinAcoustics(t, kRate), 0), 150) / levelAt(t, 150);
   const double highGain =
       levelAt(channel(cabinAcoustics(hi, kRate), 0), 2000) / levelAt(hi, 2000);
-  CHECK(lowGain > 0.5);  // each is brought back to its input's level...
+  CHECK(lowGain > 0.5);
   CHECK(highGain > 0.5);
-  // ...and the room carries on after the sound stops.
+  // Reverb tail persists past the 0.3 s burst and decays before 0.6 s.
   std::vector<int16_t> burst = tone(500, 0.3, 0.3);
   burst.resize(static_cast<size_t>(kRate * 0.6), 0);
   const std::vector<int16_t> tail = channel(cabinAcoustics(burst, kRate), 0);
@@ -331,12 +334,121 @@ TEST_CASE("decode cache: loudness and stereo cabin acoustics for the PA") {
   auto pa = wait(true);
   REQUIRE(pa);
   CHECK(pa->channels == 2);
-  CHECK(pa->muffled.size() == pa->frames());  // the twin stays mono
+  CHECK(pa->muffled.size() == pa->frames());  // Muffled twin stays mono.
   auto interphone = wait(false);
   REQUIRE(interphone);
   CHECK(interphone->channels == 1);
   CHECK(interphone->frames() == pa->frames());
-  CHECK(loudnessDbfs(interphone->samples, interphone->rate) ==
-        doctest::Approx(-18).epsilon(0.06));
+  // Boost quiet audio: this recording is louder than -18 dBFS and stays so.
+  CHECK(loudnessDbfs(interphone->samples, interphone->rate) > -18.5);
+  cache.shutdown();
+}
+
+TEST_CASE(
+    "boost quiet audio: a quiet recording is raised, a loud one never lowered "
+    "(Run3(XN))") {
+  std::vector<int16_t> quiet = speech(4, 0.08), loud = speech(4, 0.45);
+  const std::vector<int16_t> loudBefore = loud;
+  normalizeLoudness(quiet, kRate, -18, true);
+  normalizeLoudness(loud, kRate, -18, true);
+  CHECK(loudnessDbfs(quiet, kRate) == doctest::Approx(-18).epsilon(0.06));
+  CHECK(loud == loudBefore);
+  // Boost-only loudness caps gain at +15 dB for very faint clips.
+  std::vector<int16_t> faint = speech(4, 0.005);
+  const double faintDb = loudnessDbfs(faint, kRate);
+  normalizeLoudness(faint, kRate, -18, true);
+  CHECK(loudnessDbfs(faint, kRate) ==
+        doctest::Approx(faintDb + 15).epsilon(0.03));
+}
+
+TEST_CASE(
+    "PA wear: 0 is a clean PA; the default 70 % is stronger than rc.3's "
+    "presets at full strength (Run3(XN))") {
+  const auto bass = tone(80, 1.0, 0.1), voice = tone(1500, 1.0, 0.1),
+             treble = tone(7000, 1.0, 0.1);
+  std::vector<int16_t> mix(bass.size());
+  for (size_t k = 0; k < mix.size(); ++k)
+    mix[k] = static_cast<int16_t>(bass[k] + voice[k] + treble[k]);
+  for (PaPreset p : {PaPreset::Worn, PaPreset::Old}) {
+    CAPTURE(static_cast<int>(p));
+    CHECK(agePa(mix, kRate, p, 1, false, 0.0) == mix);
+    // High-frequency roll-off steepens monotonically as wear increases.
+    double last = 1e9;
+    for (double wear : {0.2, 0.5, 0.7, 1.0}) {
+      CAPTURE(wear);
+      const auto out = agePa(mix, kRate, p, 1, false, wear);
+      const double ratio = levelAt(out, 7000) / levelAt(out, 1500);
+      CHECK(ratio < last);
+      last = ratio;
+    }
+    // At the default 0.7 wear, the passband rolls off below 4.2 kHz, leaving
+    // both 80 Hz bass and 7 kHz treble more than 20 dB below 1.5 kHz voice.
+    const auto def = agePa(mix, kRate, p, 1, false, 0.7);
+    CHECK(levelAt(def, 7000) < 0.1 * levelAt(def, 1500));
+    CHECK(levelAt(def, 80) < 0.1 * levelAt(def, 1500));
+  }
+}
+
+TEST_CASE("decoder: a rate limit decodes a 44.1 kHz file at half the rate") {
+  if (packsDir().empty()) return;
+  const std::string a = packsDir() + "/EJU/BoardingComplete.ogg";
+  const DecodeResult full = decodeOgg(a);
+  REQUIRE(full.pcm);
+  REQUIRE(full.pcm->rate == 44100);
+  DecodeLimits lim;
+  lim.maxOutRate = 24000;
+  const DecodeResult half = decodeOgg(a, lim);
+  REQUIRE(half.pcm);
+  CHECK(half.pcm->rate == 22050);
+  CHECK(static_cast<double>(half.pcm->frames()) ==
+        doctest::Approx(full.pcm->frames() / 2.0).epsilon(0.001));
+  // Downsampling anti-alias low-pass preserves voice-band loudness.
+  CHECK(loudnessDbfs(half.pcm->samples, half.pcm->rate) ==
+        doctest::Approx(loudnessDbfs(full.pcm->samples, full.pcm->rate))
+            .epsilon(0.05));
+}
+
+TEST_CASE(
+    "decode cache: the music has its own worker and slot; a 30 min track "
+    "decodes (Run3(XN))") {
+  if (packsDir().empty()) return;
+  // Regression guard: this boarding music track is 30:03.7, exceeding the
+  // 30-minute announcement decode limit; music uses its own duration limit and
+  // dedicated worker slot so long tracks decode and cannot be evicted.
+  const std::string music =
+      packsDir() + "/AAL/BoardingMusic~AA0825 Boarding.ogg";
+  const std::string ann = packsDir() + "/EJU/BoardingComplete.ogg";
+  DecodeCache cache(
+      1u << 20);  // 1 MiB budget: deliberately too small for music.
+  CHECK(!cache.get(music, true, false, true));
+  // Announcements decode on their own worker without waiting behind music.
+  std::shared_ptr<PcmBuffer> a;
+  for (int k = 0; k < 300 && !a; ++k) {
+    a = cache.get(ann, true, true);
+    if (!a) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  REQUIRE(a);
+  CHECK(!cache.get(music, true, false, true));  // Music worker still decoding.
+  std::shared_ptr<PcmBuffer> m;
+  for (int k = 0; k < 6000 && !m; ++k) {
+    m = cache.get(music, true, false, true);
+    if (!m) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  std::string err;
+  CHECK_MESSAGE(!cache.failed(music, &err), err);
+  REQUIRE(m);
+  CHECK(m->rate <= DecodeCache::kMusicMaxRate);
+  CHECK(m->seconds() > 30 * 60);
+  // Overflowing the 1 MiB announcement LRU must never evict the music slot.
+  for (const char* f :
+       {"/EJU/CallCabinSecureTakeoff.ogg", "/EJU/BoardingComplete.ogg",
+        "/UAL/BoardingMusic.ogg"}) {
+    std::shared_ptr<PcmBuffer> p;
+    for (int k = 0; k < 600 && !p; ++k) {
+      p = cache.get(packsDir() + f, false, true);
+      if (!p) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  }
+  CHECK(cache.get(music, true, false, true) == m);
   cache.shutdown();
 }

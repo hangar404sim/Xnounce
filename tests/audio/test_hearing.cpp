@@ -1,6 +1,6 @@
-// Where the camera is and how loud the cabin PA is there (VP_SPEC § 4.2,
-// § 4.5): the camera in the aircraft's axes, the cabin speaker level, and the
-// clear voice in the cabin.
+// Unit tests for world-to-body camera transforms, cabin boundary geometry,
+// ceiling speaker attenuation, and cabin PA hearing levels
+// (docs/VP_SPEC.md § 4.2, § 4.5).
 #include <doctest/doctest.h>
 
 #include "aircraft/toliss/toliss_types.h"
@@ -33,23 +33,23 @@ TEST_CASE("camera: world offsets into the aircraft's axes") {
 }
 
 TEST_CASE("hearing: the X-Camera views of Run1(XN) are in the cabin") {
-  // Owner's X-Camera file for the LevelUp 737-800: the pilot at Z -15.65,
-  // the wing seats from -6.97, the cabin camera at +10.56 (metres from the
-  // aircraft's reference point); the eye is at -15.63.
+  // Real X-Camera coordinates (metres from aircraft reference point) on the
+  // LevelUp 737-800, where acf_peZ (pilot eye) is -15.63 m: pilot view at
+  // -15.65 m, wing seats from -6.97 m, aft cabin view at +10.56 m.
   const CabinGeometry g =
       zibo737::cabinOf(zibo737::Model::B738, zibo737::Options{});
   CHECK(g.cockpitDepthM == doctest::Approx(1.2f));
   const float eye = -15.63f;
-  CHECK(-15.65f - eye < g.cockpitDepthM);  // the pilot view: cockpit
-  CHECK(-6.97f - eye > g.cockpitDepthM);   // the wing seats: cabin
-  CHECK(10.56f - eye > g.cockpitDepthM);   // the cabin camera: cabin
+  CHECK(-15.65f - eye < g.cockpitDepthM);  // Pilot view -> cockpit.
+  CHECK(-6.97f - eye > g.cockpitDepthM);   // Wing seats -> cabin.
+  CHECK(10.56f - eye > g.cockpitDepthM);   // Aft cabin view -> cabin.
   CHECK(10.56f - eye < g.cabinFrontM + g.cabinLengthM);
 }
 
 TEST_CASE("hearing: the ceiling speakers along the cabin") {
   const CabinGeometry g =
       zibo737::cabinOf(zibo737::Model::B738, zibo737::Options{});
-  // Along the rows: close to 1, never far from it.
+  // Along passenger rows, speaker coverage averages ~1.0 with slight ripple.
   double sum = 0;
   int n = 0;
   float lo = 10, hi = 0;
@@ -63,14 +63,14 @@ TEST_CASE("hearing: the ceiling speakers along the cabin") {
   CHECK(sum / n == doctest::Approx(1.0).epsilon(0.06));
   CHECK(lo > 0.85f);
   CHECK(hi < 1.15f);
-  CHECK(hi - lo > 0.02f);  // a row is louder than between rows
-  // Towards the galleys it falls off, but never below the floor.
+  CHECK(hi - lo > 0.02f);  // Audible ripple between under-speaker and mid-row.
+  // Beyond the passenger rows toward the galleys, level tapers to the 0.5
+  // floor.
   CHECK(cabinSpeakerLevel(g.cabinFrontM + g.cabinLengthM + 1, 0, g, 2.0f) <
         0.8f);
   CHECK(cabinSpeakerLevel(200, 0, g, 2.0f) == doctest::Approx(0.5f));
-  // An unknown cabin is 1 everywhere.
+  // Empty/unknown CabinGeometry returns unity gain everywhere.
   CHECK(cabinSpeakerLevel(10, 0, CabinGeometry{}, 2.0f) == 1.0f);
-  // The ToLiss A321's longer cabin.
   const CabinGeometry a321 =
       toliss::cabinOf(toliss::Family::A321, toliss::Options{});
   CHECK(a321.cabinLengthM > g.cabinLengthM);
@@ -86,17 +86,19 @@ TEST_CASE("hearing: in the cabin the clear voice follows the speakers") {
   const Hearing mid = cabinHearing(set, s);
   CHECK(mid.clear == doctest::Approx(1.0f).epsilon(0.12));
   CHECK(mid.muffled == 0.0f);
-  s.cameraAftM = s.cabin.cabinFrontM + s.cabin.cabinLengthM + 1.5f;  // galley
+  // Aft galley (past last seat row).
+  s.cameraAftM = s.cabin.cabinFrontM + s.cabin.cabinLengthM + 1.5f;
   CHECK(cabinHearing(set, s).clear < mid.clear);
-  s.cameraKnown = false;  // the old head rule: full level
+  // Without 3D camera coordinates, cabin hearing falls back to unity level.
+  s.cameraKnown = false;
   CHECK(cabinHearing(set, s).clear == 1.0f);
-  // The cockpit with the door shut: the muffled voice, as before.
+  // Cockpit with door closed receives only the muffled bleed at hearingFloor.
   s.cameraInCabin = false;
   s.cockpitDoor = 0;
   const Hearing cockpit = cabinHearing(set, s);
   CHECK(cockpit.clear == 0.0f);
   CHECK(cockpit.muffled == doctest::Approx(set.hearingFloor));
-  // The PA microphone selected on the 737: clear at the PA volume.
+  // PA listen active (e.g., 737 PA mic selected): full clear PA level.
   s.paListen = true;
   s.paListenVol = 1;
   CHECK(cabinHearing(set, s).clear == 1.0f);

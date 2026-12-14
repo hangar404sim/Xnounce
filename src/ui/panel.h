@@ -6,8 +6,9 @@
 
 namespace xn::ui {
 
-/// The tab ids, saved as `[ui] tab`. Id 4 was the Inspector (removed in
-/// 0.3.0).
+/// Persistent tab ids stored in `[ui] tab` (docs/ARCHITECTURE.md § 7).
+/// Values must remain stable across versions; id 4 was the Inspector tab
+/// (removed in 0.3.0).
 enum TabId {
   TAB_STATUS = 0,
   TAB_TIMELINE = 1,
@@ -18,7 +19,7 @@ enum TabId {
 constexpr int kTabIds[] = {TAB_STATUS, TAB_TIMELINE, TAB_PACKS, TAB_SETTINGS,
                            TAB_LOG};
 const char* tabName(int tab);
-/// Whether a tab is shown: the Timeline and the Log can be turned off.
+/// Returns whether `tab` is visible under `s` (Timeline and Log are optional).
 bool tabVisible(int tab, const Settings* s);
 
 void drawPanel(UiModel& m, UiState& s);

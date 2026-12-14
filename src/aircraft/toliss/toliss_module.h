@@ -18,10 +18,10 @@ namespace xn::toliss {
 
 class Module : public AircraftModule {
  public:
-  /// `options` are the user's ToLiss settings. They are read every tick, so a
-  /// change in the Settings tab applies at once.
+  /// `options` must outlive `Module`; read every tick so Settings changes
+  /// apply immediately.
   explicit Module(const Options& options);
-  Module(const Module&) = delete;  // `raw_` points into this object
+  Module(const Module&) = delete;  // `refs_` and `raw_` point into this object
   Module& operator=(const Module&) = delete;
 
   const char* id() const override { return "toliss"; }
@@ -50,7 +50,8 @@ class Module : public AircraftModule {
   /// Which of the three landing-light datarefs say "on": 1, 0, or -1 when
   /// that dataref is missing.
   std::vector<float> landingCandidates() const;
-  /// Follows the user's "volume override dataref" setting.
+  /// Resolves `name` as the volume override dataref whenever the setting
+  /// changes.
   void useOverrideRef(const std::string& name);
 
   const Options& options_;
@@ -72,6 +73,9 @@ class Module : public AircraftModule {
   DataRef paxDoorModes_{"AirbusFBW/PaxDoorModeArray"};  // trace only
   DataRef slides_{"AirbusFBW/SlideArmedArray"};
   DataRef noPax_{"AirbusFBW/NoPax"};
+  // The cargo holds in kg (assumed; docs/aircraft/toliss.md § 3).
+  DataRef fwdCargo_{"AirbusFBW/FwdCargo"};
+  DataRef aftCargo_{"AirbusFBW/AftCargo"};
   DataRef masks_{"AirbusFBW/PaxOxyMask"};
   DataRef cabinAlt_{"AirbusFBW/CabinAlt"};
   DataRef acVolts_{"AirbusFBW/ACBusVoltages"};
@@ -104,22 +108,21 @@ class Module : public AircraftModule {
   DataRef gearLever_{"AirbusFBW/GearLever"};
   DataRef flapLever_{"AirbusFBW/FlapLeverRatio"};   // trace only
   DataRef cargoDoors_{"AirbusFBW/CargoDoorArray"};  // trace only
-  // Landing lights: X-Plane's two datarefs and ToLiss's own.
+  // Candidate landing-light sources selected by options_.landingLightSource.
   DataRef landing_{"sim/cockpit2/switches/landing_lights_on"};
   DataRef landingSwitch_{"sim/cockpit2/switches/landing_lights_switch"};
   DataRef leftLand_{"AirbusFBW/LeftLandLightExtended"};
   DataRef rightLand_{"AirbusFBW/RightLandLightExtended"};
-  // ToLiss's sound mix.
   DataRef volInternalRef_{"AirbusFBW/fmod/vol/Internal"};
   DataRef volCockpit_{"AirbusFBW/fmod/vol/cockpit"};  // trace only
   DataRef volSpkrs_{"AirbusFBW/fmod/vol/spkrs"};      // trace only
   DataRef doorBlend_{"AirbusFBW/fmod/vol/FwdCockpitDoorBlend"};
   DataRef volOverrideRef_;
 
-  /// Every dataref above, for `activate`.
+  /// Every dataref above, resolved together in `activate`.
   std::vector<DataRef*> refs_;
-  /// The ToLiss datarefs that go into the trace, in the order they are
-  /// written.
+  /// Subset of datarefs emitted to flight traces (omits X-Plane standard and
+  /// continuously drifting values), in trace column order.
   std::vector<const DataRef*> raw_;
 };
 

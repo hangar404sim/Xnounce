@@ -31,24 +31,26 @@ struct Raw {
   /// `laminar/b738/fmodpack/flightphase_landed`: 1 from touchdown through
   /// the rollout.
   int landed = -1;
-  /// `laminar/b738/fmodpack/seatbelt_on_light` (lit), and the switch
-  /// `laminar/B738/toggle_switch/seatbelt_sign_pos` (0 OFF, 1 AUTO, 2 ON).
+  /// `laminar/b738/fmodpack/seatbelt_on_light`: 1 lit, 0 unlit.
   int seatbeltLight = -1;
+  /// `laminar/B738/toggle_switch/seatbelt_sign_pos`: 0 OFF, 1 AUTO, 2 ON.
   int seatbeltSwitch = -1;
-  /// `laminar/B738/toggle_switch/no_smoking_pos` (0 OFF, 1 AUTO, 2 ON).
+  /// `laminar/B738/toggle_switch/no_smoking_pos`: 0 OFF, 1 AUTO, 2 ON.
   int noSmokingSwitch = -1;
   /// `laminar/B738/controls/gear_handle_down`: 0 up, 0.5 off, 1 down.
   float gearHandle = -1;
-  /// Landing lights: the retractable ones (`switch/land_lights_ret_*_pos`,
-  /// 0 retract, 1 extend, 2 on) and the fixed ones (`switch/land_lights_*_pos`,
-  /// 0 or 1). One entry per light that exists.
+  /// `laminar/B738/switch/land_lights_ret_*_pos` (0 retract, 1 extend, 2 on),
+  /// one entry per fitted light.
   std::vector<float> retractableLights;
+  /// `laminar/B738/switch/land_lights_*_pos` (0 off, 1 on), one entry per
+  /// fitted light.
   std::vector<float> fixedLights;
   /// `laminar/B738/toggle_switch/position_light_pos`: -1 STEADY, 0 OFF,
   /// 1 STROBE & STEADY. -9 when missing.
   int positionLight = -9;
-  /// `laminar/B738/parking_brake_pos` and `laminar/B738/fms/chock_status`.
+  /// `laminar/B738/parking_brake_pos`: 1 set, 0 released.
   int parkBrake = -1;
+  /// `laminar/B738/fms/chock_status`: 1 placed, 0 removed.
   int chocks = -1;
   /// The passenger and service doors `737u/doors/L1`, `R1`, `L2`, `R2`,
   /// `L_mid`, `R_mid` that exist, L1 first: 0 closed to 1 open.
@@ -58,12 +60,15 @@ struct Raw {
   int pax = -1;
   /// Seats of the cabin layout, the sum of `laminar/B738/std_pax_num`, or 0.
   int seats = 0;
-  /// AC transfer buses (`laminar/B738/electric/ac_tnsbus1/2_status`, 1
-  /// powered), and what feeds them: engine generator on the bus
-  /// (`annunciator/gen_off_bus1/2` unlit, see `annunciatorLit`) and APU
-  /// generator (`electrical/apu_power_bus1/2`).
+  /// The cargo holds `laminar/B738/tab/zone_cargo1_payload` and
+  /// `zone_cargo2_payload` in kg, or -1.
+  float cargo1 = -1, cargo2 = -1;
+  /// `laminar/B738/electric/ac_tnsbus1/2_status`: 1 powered, 0 unpowered.
   int bus1 = -1, bus2 = -1;
+  /// `laminar/B738/annunciator/gen_off_bus1/2` decoded via `annunciatorLit`:
+  /// 0 means the engine generator feeds the bus.
   int genOff1 = -1, genOff2 = -1;
+  /// `laminar/B738/electrical/apu_power_bus1/2`: 1 when the APU feeds the bus.
   int apuBus1 = -1, apuBus2 = -1;
   /// `laminar/B738/annunciator/pax_oxy` (PASS OXY ON) or the failure
   /// `sim/operation/failures/rel_pass_o2_on` at 6.
@@ -72,18 +77,18 @@ struct Raw {
   float cockpitDoor = -1;
   /// `laminar/B738/autopilot/fmc_cruise_alt` (ft), or -1.
   float cruiseAlt = -1;
-  /// The PA microphone selected on an audio panel
+  /// PA microphone selected on an audio panel
   /// (`laminar/B738/audio/{capt,fo}/mic_button6`), or -1. The 737 has no PA
-  /// reception knob, so this is the cockpit listening to the PA (VP_SPEC
-  /// § 4.2).
+  /// reception knob, so this represents the cockpit listening to the PA
+  /// (docs/VP_SPEC.md § 4.2).
   int paMic = -1;
   /// Seconds left of the aircraft's own captain message
   /// (`laminar/b738/fmodpack/msg_playing`), 0 when silent, or -1.
   float msgPlaying = -1;
 };
 
-/// An annunciator dataref reads lit above this. The LevelUp's lights read
-/// 0.05 when lit with the panel lights dimmed (Run1(XN)), the Zibo's up to 1.
+/// Minimum annunciator brightness treated as lit. LevelUp reports dimmed
+/// annunciators as low as 0.05 (Zibo reports up to 1.0).
 constexpr float kAnnunciatorLit = 0.01f;
 /// 1 when an annunciator reading is lit, 0 when not, -1 when unknown (< 0 or
 /// not finite).
@@ -94,9 +99,9 @@ int annunciatorLit(float ratio);
 int busSource(int powered, int genOff, int apuOnBus);
 
 /// Follows the EFB's Airside Services (`laminar/B738/tab/auto_flight`) into
-/// `SimState::svc` (VP_SPEC § 4.1c, D-29), as `B738.tablet.lua` runs it:
+/// `SimState::svc` (docs/VP_SPEC.md § 4.1c, D-29), matching `B738.tablet.lua`:
 /// 0 idle, 1 started, 2 loading, 3 loaded (through the flight), 4 parked
-/// after landing, 5 cargo doors, 6 the forward doors, 7 deboarding, then 0.
+/// after landing, 5 cargo doors, 6 forward doors, 7 deboarding, then 0.
 /// Boarding starts on the tablet's own rule: while loading, the NO SMOKING
 /// switch ON or AUTO after it was OFF since the service started, or the
 /// tablet's option for an aircraft without the switch; else the first
@@ -110,9 +115,9 @@ class AirsideFollow {
   /// @param pax Passengers counted on board, or -1.
   void update(int state, int noSmoking, int option, int pax,
               AircraftServices& svc);
-  /// A new flight (a reload or a teleport).
+  /// Resets state for a new flight, reload, or teleport.
   void reset() { *this = AirsideFollow{}; }
-  /// A line for the log when the service moves on, once.
+  /// Consumes and returns the latest stage-transition log message, if any.
   std::string takeNote();
 
  private:
@@ -130,20 +135,20 @@ class Signals {
  public:
   explicit Signals(float takeoffLever = 0.85f) : takeoffLever_(takeoffLever) {}
   void setTakeoffLever(float l) { takeoffLever_ = l; }
-  /// Forgets the flight: a new aircraft or a reload.
+  /// Clears airborne history for a new aircraft or reload.
   void reset();
   /// Adds the 737's signals to `s`, which already holds X-Plane's own values
   /// (on ground, speeds, height, engines running).
   void apply(const Raw& r, SimState& s);
 
-  /// The FMC phase as Xnounce's phase.
-  /// - 1 to 8 map directly (3 and 4, the step climbs and descents, are
-  ///   Cruise; 7, go-around armed, is still Approach).
+  /// Maps FMC phase to Xnounce's `Phase`.
+  /// - 1 to 8 map directly (3 and 4, step climb and step descent, are Cruise;
+  ///   7, go-around armed, is still Approach).
   /// - 0 on the ground: PreFlight before the flight (Takeoff once rolling
-  ///   with the engines running), Done after it.
+  ///   with engines running), Done after it.
   /// - 0 in the air (just after lift-off, or all flight when the FMC was not
-  ///   set up): no phase, so the purser estimates it from the flight itself
-  ///   until the FMC moves on (D-20).
+  ///   set up): nullopt, so the purser estimates phase from flight kinematics
+  ///   until the FMC moves on (docs/VP_SPEC.md, D-20).
   std::optional<Phase> phase(int raw, const SimState& s) const;
 
  private:
@@ -151,5 +156,10 @@ class Signals {
   /// Airborne since the aircraft was last parked with the engines off.
   bool flown_ = false;
 };
+
+/// Backfills fields missing from 737 traces recorded before 1.0.0-rc.5:
+/// sets `payload` from `pax` because cargo was not recorded then
+/// (docs/VP_SPEC.md § 4.1a).
+void upgradeTraceState(SimState& s);
 
 }  // namespace xn::zibo737

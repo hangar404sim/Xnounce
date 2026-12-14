@@ -20,29 +20,32 @@
 
 namespace xn {
 
-/// A module's answer to "is the loaded aircraft yours?".
+/// Result of asking an `AircraftModule` whether the loaded aircraft belongs to
+/// it.
 struct Recognition {
-  /// The aircraft belongs to this module.
+  /// True if the aircraft belongs to this module.
   bool ours = false;
-  /// The purser can run on it. False for a model the module knows but does
-  /// not support yet.
+  /// True if the purser can run on this model; false for a recognised model
+  /// that is not supported yet.
   bool supported = false;
-  /// Short name of the model for the log, for example "A320".
+  /// Short model name for logs, e.g. "A320".
   std::string model;
-  /// For an aircraft that is ours but not supported: why the plugin stays
-  /// dormant ("not a supported ToLiss model"), the line for `Log.txt`, and
-  /// what to append to the aircraft's name on the Status card.
+  /// Why the plugin stays dormant when `ours && !supported` (e.g. "not a
+  /// supported ToLiss model").
   std::string dormantReason;
+  /// One-line summary for `Log.txt` when `ours && !supported`.
   std::string logLine;
+  /// Suffix appended to the aircraft's name on the Status card when
+  /// `ours && !supported`.
   std::string cardNote;
 };
 
-/// A command of the aircraft that the plugin watches without changing it
+/// Aircraft command observed without intercepting or modifying it
 /// (docs/ARCHITECTURE.md § 4, rule 4).
 struct ObservedCommand {
   std::string name;
-  /// True when a press is a cabin call (VP_SPEC § 4.3a). Other commands are
-  /// only logged.
+  /// True when pressing this command is a cockpit cabin call
+  /// (docs/VP_SPEC.md § 4.3a); false commands are only logged.
   bool cabinCall = false;
 };
 
@@ -77,33 +80,32 @@ class AircraftModule {
   /// after loading, so the plugin asks repeatedly for a while.
   virtual Recognition recognise(const LoadedAircraft& aircraft) = 0;
 
-  /// The aircraft was recognised and is supported: find its datarefs and read
-  /// its files. Returns the names of datarefs that are missing; the features
-  /// that need them stay off.
+  /// Resolves datarefs and loads aircraft-specific files once recognised and
+  /// supported. Returns names of any missing datarefs; only features that need
+  /// them stay disabled.
   virtual std::vector<std::string> activate(const LoadedAircraft& aircraft) = 0;
-  /// The aircraft is gone or the plugin is going dormant.
+  /// Releases active aircraft state when unloading or going dormant.
   virtual void deactivate() = 0;
-  /// The user asked for a rescan: read the aircraft's own files again.
+  /// Re-reads aircraft-specific files on a user rescan.
   virtual void reloadFiles() {}
 
-  /// The cabin crew's actions in this aircraft (VP_SPEC § 4.7), or null when
-  /// Xnounce only reads it. Valid while the module is active.
+  /// Cabin crew actions for this aircraft (docs/VP_SPEC.md § 4.7), or nullptr
+  /// when Xnounce is read-only. Valid while the module is active.
   virtual CabinActions* actions() { return nullptr; }
 
-  /// The sound of the cabin's call to the cockpit: a file under X-Plane's
-  /// folder, for example "Resources/sounds/alert/seatbelt.wav" (a PCM WAV).
-  /// Empty: the generated Airbus buzzer.
+  /// Sound file for the cabin's call to the cockpit: a PCM WAV path relative
+  /// to X-Plane's root, e.g. "Resources/sounds/alert/seatbelt.wav". Empty uses
+  /// the generated Airbus buzzer.
   virtual std::string chimeSound() const { return {}; }
 
-  /// Where the cockpit ends and the passenger cabin runs, in metres aft of
-  /// the pilot's eye, for the loaded type (VP_SPEC § 4.5).
+  /// Cockpit boundary and passenger cabin length in metres aft of the pilot's
+  /// eye for the loaded type (docs/VP_SPEC.md § 4.5).
   virtual CabinGeometry cabinGeometry() const = 0;
-  /// Adds what only this aircraft knows to a snapshot that already holds the
+  /// Populates aircraft-specific fields in a snapshot that already holds the
   /// standard X-Plane values.
   virtual void read(SimState& s) = 0;
-  /// The type being flown: tags, factors, boarding lead, wording. Called
-  /// every tick, because an option of the aircraft or a setting can change
-  /// it.
+  /// Current aircraft type (tags, type factor, cockpit wording). Called every
+  /// tick because an aircraft option or setting can change it at runtime.
   virtual AircraftType type(const SimState& s) const = 0;
 
   /// The cockpit's cabin call buttons and other commands worth logging.

@@ -11,8 +11,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-# Our own sources. fonts/*.inc are generated arrays and are left alone.
-# Tracked and new files; a tracked file that was just deleted is skipped.
+# Generated fonts/*.inc arrays are intentionally excluded. Guard with -f
+# because `git ls-files -c` still reports tracked files deleted in the tree.
 files=()
 while IFS= read -r f; do
     [ -f "$f" ] && files+=("$f")

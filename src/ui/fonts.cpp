@@ -1,6 +1,7 @@
 /// @file
-/// Puts the fonts into ImgWindow's shared atlas. Separate from the fonts
-/// themselves, so the UI library builds without ImgWindow.
+/// Registers the B612 fonts in ImgWindow's shared atlas. Kept separate from
+/// `fonts_b612.cpp` so the pure `xn_ui` library builds without ImgWindow or
+/// XPLM (docs/ARCHITECTURE.md § 1).
 #include <memory>
 
 #include "ImgWindow.h"

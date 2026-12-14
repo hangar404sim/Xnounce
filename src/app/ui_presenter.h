@@ -21,12 +21,12 @@
 
 namespace xn {
 
-/// What plays right now, as the player reports it.
+/// Snapshot of active audio playback from `Player`.
 struct NowPlayingView {
-  std::string file;  ///< Empty when nothing plays.
-  double pos = 0, dur = 0;
+  std::string file;         ///< Empty when nothing plays.
+  double pos = 0, dur = 0;  ///< Playback position and duration, in seconds.
   bool decoding = false, paused = false, interphone = false;
-  /// The music track, or empty.
+  /// Playing music label or skip reason, or empty.
   std::string music;
 };
 
@@ -46,18 +46,18 @@ struct ActiveView {
   /// The aircraft module's name, for example "ToLiss".
   std::string aircraftName;
   std::string liveryName;
-  /// Null only between plugin enable and the first tick.
+  /// May be null in tests or before the purser is attached.
   const Purser* purser = nullptr;
   NowPlayingView now;
   bool refueling = false;
   bool overwater = false;
   /// The aircraft module's rows for the Live inputs table.
   std::vector<LiveRow> aircraftRows;
-  /// The cabin crew's actions on this aircraft, the note about the aircraft's
-  /// own announcements, and the Aircraft check rows (VP_SPEC § 4.7). Empty
-  /// for an aircraft without actions.
+  /// Cabin crew action states (docs/VP_SPEC.md § 4.7); empty when unsupported.
   std::vector<ActionStatus> actions;
+  /// Note about silencing the aircraft's own announcements, or empty.
   std::string announcementNote;
+  /// Log-tab Aircraft check rows; empty when the module offers no checks.
   std::vector<CheckRow> checks;
   /// Path of the trace being recorded, or empty.
   std::string recorderPath;
@@ -66,17 +66,20 @@ struct ActiveView {
 /// Fills the parts of the model that describe a running flight.
 void presentActive(ui::UiModel& m, const ActiveView& v);
 /// Clears those parts and names the loaded aircraft for the "unsupported
-/// aircraft" card. `cardNote` is appended to the name (`Recognition`).
+/// aircraft" card. `cardNote` is appended to the name
+/// (`Recognition::cardNote`).
 void presentDormant(ui::UiModel& m, const LoadedAircraft& aircraft,
                     const std::string& cardNote);
 
 /// The Flight card: the plan, where the aircraft is on its route and what
-/// the plan is used for (VP_SPEC § 4.2a).
-/// @param boardingNote The purser's note about a shortened boarding or a
-///        clock mismatch. While it is shown, the countdown is not.
+/// the plan is used for (docs/VP_SPEC.md § 4.2a).
+/// @param boardingNote The purser's note about a clock mismatch or a hot
+///        start. While it is shown, the start-by time is not.
+/// @param startBySec The UTC second of the day by which boarding should start
+///        (`Purser::startBySec`), or -1 (docs/VP_SPEC.md § 4.1a).
 void fillFlight(ui::UiModel::Flight& f, const FlightPlanService& plans,
                 const AirlineTable& airlines, const SimState& sim,
-                const Settings& settings, const std::string& boardingNote);
+                const std::string& boardingNote, double startBySec);
 
 /// The Packs tab's explainer: which file of `pack` would play for an
 /// announcement now, and why each other file would not.

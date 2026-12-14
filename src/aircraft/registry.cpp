@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/aircraft/registry.h`; the interface is documented there.
 #include "aircraft/registry.h"
 
 #include "aircraft/toliss/toliss_module.h"
@@ -9,7 +7,6 @@ namespace xn {
 
 namespace {
 
-/// Joins the modules' phrases: "a", "a and b", "a, b and c".
 std::string joinPhrases(const std::vector<std::string>& parts,
                         const char* last) {
   std::string out;

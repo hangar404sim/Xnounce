@@ -1,0 +1,12 @@
+# double flick: one flick, two too far apart, a slow one or no AC power start nothing
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    32.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    32.50  out    music on
+    32.50  state  Boarding | PreFlight | boarding 32.50..1390.05 | attempt 1 | now -
+    32.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: NO SMOKING flicked twice ignored: no AC power in the cabin
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37

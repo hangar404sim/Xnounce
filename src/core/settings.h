@@ -3,7 +3,7 @@
 ///
 /// `Settings` holds every setting that applies to all aircraft. Settings that
 /// only one aircraft has (which knob index, which switch) belong to that
-/// aircraft's module (`aircraft/options.h`).
+/// aircraft's module (`src/aircraft/options.h`).
 ///
 /// One list of `SettingDef` describes each setting once: its ini section and
 /// key, the label and help text of the Settings tab, its range and the
@@ -16,32 +16,21 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/ini.h"
 
 namespace xn {
 
-/// What starts boarding (VP_SPEC § 4.1a). Stored by name in the ini.
-enum class BoardingStart : int {
-  /// At the SimBrief boarding time. A late load or an unusable flight plan
-  /// falls back to the doors rule.
-  Schedule = 0,
-  /// When a passenger door has been open at the gate.
-  Doors = 1,
-  /// Only on a cabin call from the cockpit.
-  Call = 2,
-};
-
 /// Version of the settings layout, written to `[general] settings_version`.
 /// Raise it when a default or a key changes its meaning, and upgrade old
 /// files in `migrateSettings`.
-constexpr int kSettingsVersion = 2;
+constexpr int kSettingsVersion = 3;
 
 /// Settings shared by all aircraft. Times are seconds unless the name says
 /// otherwise.
 struct Settings {
-  // General
   int settingsVersion = kSettingsVersion;
   bool enabled = true;
   float masterVolume = 1.0f;
@@ -49,8 +38,12 @@ struct Settings {
   std::string packPaths;
   int logLevel = 2;  ///< 0 errors, 1 warnings, 2 info, 3 debug.
   bool recorder = false;
+  /// Set by hand in the file (`[general] reset = yes`): the next start puts
+  /// every setting back to its default and clears it (docs/ARCHITECTURE.md
+  /// § 5).
+  bool resetRequested = false;
 
-  // Hearing the cabin in the cockpit (VP_SPEC § 4.5)
+  // Hearing the cabin in the cockpit (docs/VP_SPEC.md § 4.5)
   bool realisticHearing = true;
   float paVolume = 1.0f;
   /// Level of the muffled voice through the closed cockpit door.
@@ -66,19 +59,22 @@ struct Settings {
   float interphoneVolume = 1.0f;
   /// Level of the cockpit call buzzer. The ini key still says "chime".
   float chimeVolume = 0.8f;
-  /// How the cabin PA sounds (VP_SPEC § 4.6): 0 Modern, 1 Worn, 2 Old,
+  /// How the cabin PA sounds (docs/VP_SPEC.md § 4.6): 0 Modern, 1 Worn, 2 Old,
   /// 3 Random per airframe.
   int paPreset = 0;
   /// The PA and the music drop out for a moment on an AC power transfer.
   bool paCutout = true;
-  /// Every announcement is brought to the same loudness, the music to its
-  /// own (VP_SPEC § 4.6).
-  bool loudness = true;
+  /// Raise recordings quieter than the target loudness; never lower louder
+  /// ones (docs/VP_SPEC.md § 4.6).
+  bool boostQuiet = false;
+  /// How worn the Worn and Old PA presets sound, 0 (Modern) to 1 (the most
+  /// worn) (docs/VP_SPEC.md § 4.6).
+  float paWear = 0.7f;
   /// The PA sounds like a cabin's ceiling speakers: body, stereo reflections
-  /// and a small room (VP_SPEC § 4.6).
+  /// and a small room (docs/VP_SPEC.md § 4.6).
   bool cabinAcoustics = true;
   /// The distance between the rows of ceiling speakers in the cabin
-  /// (VP_SPEC § 4.5).
+  /// (docs/VP_SPEC.md § 4.5).
   float speakerPitchM = 2.0f;
   int paBus = 7;          ///< X-Plane audio bus: 7 is the interior.
   int interphoneBus = 2;  ///< X-Plane audio bus: 2 is the pilot headset.
@@ -89,51 +85,72 @@ struct Settings {
   /// aircraft asks for that.
   bool followAircraftVolume = true;
 
-  // Tags (VP_SPEC § 3.1)
-  /// Custom tags switched on when a satellite antenna is fitted (D-5).
+  // Tags (docs/VP_SPEC.md § 3.1)
+  /// Custom tags switched on when a satellite antenna is fitted
+  /// (docs/VP_SPEC.md, D-5).
   std::string satcomTags = "WiFi,USB";
   bool overwaterDefault = false;
 
-  // Cabin
-  /// A `BoardingStart` value. A cabin call starts boarding in every mode.
-  int boardingStart = static_cast<int>(BoardingStart::Schedule);
-  /// A cabin call shortens the cabin check to this (VP_SPEC § 4.3a).
+  /// A pilots' signal shortens the cabin check to this (docs/VP_SPEC.md
+  /// § 4.3a).
   float expediteSeconds = 15;
-  /// A cabin call during boarding completes it this soon (D-21).
-  float boardingExpediteS = 60;
-  /// Prepare the next leg after deboarding (D-26).
+  /// Prepare the next leg after deboarding (docs/VP_SPEC.md, D-26).
   bool turnaround = false;
+  /// Boarding music before boarding, while the cabin is prepared
+  /// (docs/VP_SPEC.md, D-36).
+  bool preboardMusic = false;
 
-  // SimBrief schedule (VP_SPEC § 4.1a, § 4.2a)
-  /// Random change of the boarding lead time, rolled once per flight.
-  float leadJitterS = 60;
+  // The SimBrief plan (docs/VP_SPEC.md § 4.1a, § 4.2a)
   /// The flight plan is used when its origin is this close.
   float ofpOriginNm = 5;
   /// How far the aircraft must turn back before Status says "returning".
   float ofpReturnNm = 10;
   /// A flight that took off is back at its origin after this long on the ground
-  /// near it below 30 kt (VP_SPEC § 4.2a).
+  /// near it below 30 kt (docs/VP_SPEC.md § 4.2a).
   float ofpBackAtOriginS = 60;
-  /// Boarding aims to complete this long before the ETD (VP_SPEC § 4.1b).
+  /// The doors close this long before the ETD at the earliest
+  /// (docs/VP_SPEC.md § 4.1b).
   float endBeforeEtdS = 600;
-  /// A boarding time further ahead than this means X-Plane's clock isn't
-  /// set to the flight's time.
-  float maxWaitMin = 60;
+  /// An ETD further than this from X-Plane's clock means the clock isn't set
+  /// to the flight's time: the plan isn't used for timing
+  /// (docs/VP_SPEC.md § 4.1a).
+  float maxWaitMin = 180;
 
-  // Timing (VP_SPEC § 4.1)
+  // Timing (docs/VP_SPEC.md § 4.1)
   float checkMultiplier = 1.0f;
   float welcomeMin = 120, welcomeMax = 360;
-  float boardingDoorSettle = 15;
-  /// Boarding lasts base + per passenger, times the type factor (§ 4.1b).
+  /// Base boarding duration in `(base + perPax * pax) * typeFactor`
+  /// (docs/VP_SPEC.md § 4.1b).
   float boardingBaseS = 300;
   float boardingPerPaxS = 6;
   float boardingMinS = 300;
+  /// Cabin preparation before boarding, times the type factor: counts only
+  /// in the start-by hint (docs/VP_SPEC.md § 4.1a).
+  float boardingPrepS = 300;
+  /// Assumed refuelling rate for the boarding estimate (docs/VP_SPEC.md
+  /// § 4.1b).
+  float refuelTruckKgs = 10;
+  /// Assumed cargo loading rate for the boarding estimate
+  /// (docs/VP_SPEC.md § 4.1b).
+  float cargoRateKgs = 2.5f;
+  /// Two NO SMOKING flicks within this time start boarding
+  /// (docs/VP_SPEC.md § 4.1a).
+  float nsDoubleFlickS = 20;
+  /// A Turbulence call comes at most once per this time
+  /// (docs/VP_SPEC.md § 4.3a).
+  float turbulenceCooldownS = 120;
+  /// DepartureDelayed comes this long after the ETD while still boarding
+  /// (docs/VP_SPEC.md § 4.1b, D-35).
+  float delayCallAfterS = 600;
   float armDoorsWait = 120;
-  /// The safety briefing starts no sooner than this after ArmDoors (D-22)...
+  /// Minimum delay after ArmDoors before the safety briefing can start
+  /// (docs/VP_SPEC.md, D-22).
   float preSafetyDelay = 60;
-  /// ...and this long after the aircraft first moves.
+  /// Random delay range after the aircraft first moves before starting the
+  /// safety briefing (docs/VP_SPEC.md, D-22).
   float preSafetyAfterMoveMin = 20, preSafetyAfterMoveMax = 40;
-  /// Longest time the NO SMOKING signs are off in a "flick" (VP_SPEC § 4.2).
+  /// Longest time the NO SMOKING signs are off in a "flick"
+  /// (docs/VP_SPEC.md § 4.2).
   float nsFlickMaxS = 10;
   float chainGap = 4;
   float afterTakeoffMin = 20, afterTakeoffMax = 60;
@@ -145,7 +162,6 @@ struct Settings {
   float deboardFallback = 90;
   float deboardPerPax = 1.2f;
   float deboardMin = 60;
-  float turnaroundGap = 300;
   float seatbeltDebounce = 5;
   float interphoneRetry = 30;
   int interphoneRetries = 3;
@@ -154,13 +170,12 @@ struct Settings {
   float refuelMaxKgs = 150.0f;
   float darkSunDeg = 0.0f;
   /// The flight phase is estimated when the FMS still reads PreFlight this
-  /// long after lift-off (D-20).
+  /// long after lift-off (docs/VP_SPEC.md, D-20).
   float fmsEstimateAfterS = 30;
 
   /// Announcement types the user switched off, by their Fenix names.
   std::set<std::string> disabledEvents;
 
-  // Window
   bool windowVisible = false;
   int winLeft = 0, winTop = 0, winRight = 0, winBottom = 0;
   float fontScale = 1.0f;
@@ -171,10 +186,8 @@ struct Settings {
   bool showTimeline = true;
   bool showLog = false;
 
-  /// False when the user switched this announcement type off.
+  /// Case-insensitive check against `disabledEvents` (Fenix type names).
   bool eventEnabled(std::string_view type) const;
-  /// `boardingStart` as the enum, clamped to a valid value.
-  BoardingStart boarding() const;
 };
 
 enum class SettingType { Bool, Int, Float, String };
@@ -206,9 +219,9 @@ struct SettingDef {
   SettingType type = SettingType::Bool;
   /// Range of a number. Not clamped when `max <= min`.
   float min = 0, max = 0;
-  /// The variable. Exactly one pointer is set, the one that matches `type`.
-  /// It points into a `Settings` or into an aircraft module's options and
-  /// must outlive the definition.
+  /// Bound storage pointer (`b`, `i`, `f`, or `s`, matching `type`). Points
+  /// into a `Settings` or aircraft-module options struct and must outlive the
+  /// definition.
   bool* b = nullptr;
   int* i = nullptr;
   float* f = nullptr;
@@ -216,15 +229,23 @@ struct SettingDef {
   /// Stored but not shown: the window position and the like.
   bool hidden = false;
   SettingPage page = SettingPage::Advanced;
-  /// For a setting of one aircraft: the id of its module ("toliss") and the
-  /// name to show for it ("ToLiss"). Empty for shared settings.
+  /// Aircraft module id (e.g. "toliss") for aircraft-specific settings; empty
+  /// for shared settings.
   const char* group = "";
+  /// Display name (e.g. "ToLiss") paired with `group`; empty for shared
+  /// settings.
   const char* groupName = "";
-  /// For an integer with named values: the names stored in the ini and the
-  /// labels of the combo box. The value is the index.
+  /// INI value names for an integer choice setting (indexed by value).
   std::vector<const char*> choices;
+  /// UI combo-box labels corresponding to `choices`.
   std::vector<const char*> choiceLabels;
+  /// A volume with a Test button: which sound it plays (`TestSound`), or -1.
+  int test = -1;
 };
+
+/// The sounds of the Test buttons beside the volume sliders
+/// (docs/ARCHITECTURE.md § 7).
+enum class TestSound : int { Pa = 0, Music = 1, Interphone = 2, Chime = 3 };
 
 /// Builders for `SettingDef`, one per kind of value. An aircraft module uses
 /// them to declare its own settings.
@@ -265,5 +286,22 @@ std::vector<std::string> migrateSettings(const Ini& ini, Settings& s);
 /// The `settings_version` an ini was written with. Files from before 0.2.1
 /// have none and count as 1.
 int settingsVersionOf(const Ini& ini);
+
+/// The value of a setting as the ini stores it: yes/no, a choice's name or a
+/// number.
+std::string formatSettingValue(const SettingDef& d);
+/// Shared settings an older version had and this one doesn't, as (section,
+/// key). They are removed from the file (1.0.0-rc.5 dropped the boarding
+/// schedule's keys, for example).
+std::vector<std::pair<std::string, std::string>> removedSettingKeys();
+/// The settings file's text: a header that says how to edit it, then every
+/// setting in the order of the Settings pages, each with a comment (label,
+/// help, its values or range, its default), the switched-off announcements,
+/// and last the keys of `ini` that no definition knows (docs/ARCHITECTURE.md
+/// § 5). `defaults` are the same definitions, in the same order, bound to
+/// default values.
+std::string writeDocumentedIni(const std::vector<SettingDef>& defs,
+                               const std::vector<SettingDef>& defaults,
+                               const Ini& ini);
 
 }  // namespace xn

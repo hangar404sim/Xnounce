@@ -1,7 +1,3 @@
-/// @file
-/// Implements `src/ui/theme.h`: Dark (a navy page, Delta blue #003268 and red
-/// #9B1631) and White (a white page, Emirates red #D71A21). Cards are flat
-/// panels in the page's panel tint.
 #include "ui/theme.h"
 
 namespace xn::ui {
@@ -28,6 +24,7 @@ Palette makeDark(bool cb) {
   p.tab = hex(0x0F1C33);
   p.tabHover = hex(0x1C3260);
   p.tabSelected = hex(0x003268);
+  // Color-blind mode swaps ECAM green/amber/red for Okabe-Ito-derived hues.
   p.ok = cb ? hex(0x2BC48F) : hex(0x4ADE80);
   p.warn = cb ? hex(0xE69F00) : hex(0xF5A623);
   p.bad = cb ? hex(0xFF7A3D) : hex(0xFF4D5E);
@@ -47,13 +44,15 @@ Palette makeWhite(bool cb) {
   p.text = hex(0x1A1A1A);
   p.dim = hex(0x6B6B70);
   p.hdr = hex(0x2B2B2B);
-  p.chrome = hex(0xFBE3E4);  // a light red tint under dark text
+  p.chrome =
+      hex(0xFBE3E4);  // light red tint so dark text stays readable on top
   p.accent = hex(0xD71A21);
   p.brand = hex(0xD71A21);
   p.tab = hex(0xECECEE);
   p.tabHover = hex(0xF6D4D6);
-  p.tabSelected = hex(0xFFFFFF);  // blends with the page; the red overline
-                                  // marks it
+  p.tabSelected =
+      hex(0xFFFFFF);  // matches page; the red overline marks selection
+  // Color-blind mode swaps ECAM green/amber/red for Okabe-Ito-derived hues.
   p.ok = cb ? hex(0x007A5A) : hex(0x1E8E3E);
   p.warn = cb ? hex(0xB57A00) : hex(0xB26A00);
   p.bad = cb ? hex(0xC24E00) : hex(0xA0001C);
@@ -63,8 +62,8 @@ Palette makeWhite(bool cb) {
   return p;
 }
 
-// The cards are flat panels on the page: the panel tint with the page's text
-// and state colours, so they read the same as the rest of the theme.
+// Cards alias the flat panel tint and page text/status colors so they share
+// the same contrast rules as the rest of the theme.
 Palette finish(Palette p) {
   p.cardBg = p.panel;
   p.cardText = p.text;
@@ -106,7 +105,6 @@ void applyStyle(float fontScale) {
   s.ItemSpacing = ImVec2(8, 6);
   s.ItemInnerSpacing = ImVec2(6, 4);
   s.CellPadding = ImVec2(6, 3);
-  // Flat and square.
   s.FrameRounding = 0;
   s.GrabRounding = 0;
   s.TabRounding = 0;

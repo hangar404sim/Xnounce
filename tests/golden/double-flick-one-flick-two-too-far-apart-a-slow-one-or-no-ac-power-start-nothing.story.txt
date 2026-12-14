@@ -1,0 +1,7 @@
+# double flick: one flick, two too far apart, a slow one or no AC power start nothing
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding

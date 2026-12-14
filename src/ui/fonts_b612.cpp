@@ -1,6 +1,6 @@
 /// @file
-/// The B612 fonts (fonts/, SIL OFL 1.1), added to any atlas with the same
-/// metrics in the plugin and the headless test.
+/// Embedded B612 and B612 Mono fonts (`fonts/`, SIL OFL 1.1), loaded into any
+/// `ImFontAtlas` so the plugin and headless UI tests use identical metrics.
 #include "b612_bold.inc"
 #include "b612_regular.inc"
 #include "b612mono_regular.inc"
@@ -10,7 +10,7 @@ namespace xn::ui {
 
 namespace {
 Fonts gFonts;
-constexpr float kBaseSize = 15.0f;  // pixels at text size 1.0
+constexpr float kBaseSize = 15.0f;  // px at fontScale 1.0
 }  // namespace
 
 Fonts& fonts() { return gFonts; }

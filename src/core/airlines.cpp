@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/airlines.h`; the interface is documented there.
 #include "core/airlines.h"
 
 #include <algorithm>
@@ -9,7 +7,8 @@
 
 namespace xn {
 
-// The table text, which CMake embeds into build/generated.
+// Generated at build time from data/airlines.tsv via
+// src/core/airlines_data.cpp.in.
 extern const char* const kAirlinesTsv;
 
 namespace {
@@ -45,7 +44,7 @@ std::vector<std::string> findRegistrations(std::string_view s) {
   const size_t n = u.size();
   for (size_t k = 0; k < n; ++k) {
     if (k > 0 && isAlnum(u[k - 1])) continue;
-    // Prefix and dash: G-UZHH, 9H-AEF.
+    // Nationality prefix + dash (e.g. G-UZHH, 9H-AEF).
     size_t a = k;
     while (a < n && a - k < 2 && isUpperOrDigit(u[a])) ++a;
     if (a > k && a < n && u[a] == '-') {
@@ -57,7 +56,7 @@ std::vector<std::string> findRegistrations(std::string_view s) {
         continue;
       }
     }
-    // US style: N, digits, up to two letters.
+    // US FAA N-number: N, 1–5 digits, up to 2 trailing letters.
     if (u[k] == 'N' && k + 1 < n &&
         std::isdigit(static_cast<unsigned char>(u[k + 1]))) {
       size_t b = k + 1;
@@ -136,6 +135,7 @@ std::vector<std::string> AirlineTable::icaoForIata(
 
 std::vector<std::string> AirlineTable::icaoForLiveryName(
     std::string_view liveryName) const {
+  // Pad with spaces so substring search matches whole words only.
   const std::string hay = " " + normalizeWords(liveryName) + " ";
   const std::vector<std::string> regs = findRegistrations(liveryName);
   struct Hit {

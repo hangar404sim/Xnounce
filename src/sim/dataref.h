@@ -1,6 +1,7 @@
 /// @file
-/// A safe dataref wrapper (docs/ARCHITECTURE.md § 4, rule 3): type and bounds
-/// checked, never throws. A missing dataref reads as nothing or empty.
+/// Type- and bounds-checked XPLM dataref wrapper (docs/ARCHITECTURE.md § 4,
+/// rule 3). Never throws; missing datarefs read as empty/nullopt. Main thread
+/// only.
 #pragma once
 
 #include <XPLMDataAccess.h>
@@ -15,9 +16,9 @@ namespace xn {
 class DataRef {
  public:
   DataRef() = default;
+  /// `name` must outlive this wrapper (typically a string literal).
   explicit DataRef(const char* name) : name_(name) {}
 
-  /// Looks the dataref up. True when it exists and is good.
   bool resolve() {
     ref_ = name_ ? XPLMFindDataRef(name_) : nullptr;
     types_ = ref_ ? XPLMGetDataRefTypes(ref_) : 0;
@@ -58,9 +59,10 @@ class DataRef {
       return static_cast<int>(*f + (*f >= 0 ? 0.5f : -0.5f));
     return std::nullopt;
   }
-  /// The number of entries, or 0 when it isn't an array.
+  /// Number of array entries, or 0 for non-array or missing datarefs.
   int arraySize() const {
     if (!good()) return 0;
+    // Passing nullptr with count 0 queries the array length in XPLM.
     if (types_ & xplmType_FloatArray) return XPLMGetDatavf(ref_, nullptr, 0, 0);
     if (types_ & xplmType_IntArray) return XPLMGetDatavi(ref_, nullptr, 0, 0);
     return 0;
@@ -88,9 +90,9 @@ class DataRef {
   /// True when X-Plane accepts writes to it. Some aircraft accept a write
   /// and discard it, so a write is always checked by reading back.
   bool canWrite() const { return good() && XPLMCanWriteDataRef(ref_); }
-  /// Writes a number (entry 0 of an array). Only aircraft modules' cabin
-  /// actions write aircraft datarefs (docs/ARCHITECTURE.md § 4, rule 4).
-  /// Returns false when the dataref is missing or not writable.
+  /// Writes a scalar value (or entry 0 of a float array). Only aircraft
+  /// modules' cabin actions write aircraft datarefs (docs/ARCHITECTURE.md § 4,
+  /// rule 4). Returns false if missing, read-only, or an unsupported type.
   bool set(float v) const {
     if (!canWrite()) return false;
     if (types_ & xplmType_Float) {
@@ -107,7 +109,8 @@ class DataRef {
     return true;
   }
 
-  /// A byte dataref as text, trimmed; empty when absent.
+  /// Reads a byte dataref as trimmed text (handles non-NUL-terminated data);
+  /// returns empty when absent.
   std::string getString(int maxBytes = 512) const {
     if (!good() || !(types_ & xplmType_Data)) return {};
     std::vector<char> buf(static_cast<size_t>(maxBytes) + 1, '\0');

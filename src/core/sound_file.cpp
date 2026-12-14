@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/sound_file.h`; the interface is documented there.
 #include "core/sound_file.h"
 
 #include <algorithm>
@@ -76,7 +74,7 @@ std::string_view stripExtension(std::string_view name) {
 std::optional<SoundFile> parseSoundFileName(std::string_view fileName) {
   const std::string_view base = stripExtension(fileName);
   SoundFile f;
-  // Tags come before the tilde, as in Fenix.
+  // Tags precede the optional '~Display Name' suffix (docs/VP_SPEC.md § 1.2).
   const size_t tilde = base.find('~');
   const std::string_view head = base.substr(0, tilde);
   const std::string_view tail = tilde == std::string_view::npos

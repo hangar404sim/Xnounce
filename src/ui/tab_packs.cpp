@@ -1,6 +1,6 @@
 /// @file
-/// The Packs tab: what plays now (with Skip and Mute), the active pack, every
-/// pack and file, and with Show log the explainer of what would play.
+/// Packs tab: Now Playing card (Skip/Mute), active pack summary, browsable
+/// pack library, and (when Show log is enabled) the selection explainer.
 #include <imgui.h>
 
 #include <algorithm>
@@ -192,6 +192,8 @@ void library(UiModel& m, UiState& st) {
   for (const Pack& pk : lib.packs) {
     const bool active = pk.name == m.pack;
     char label[256];
+    // Key the tree node by root path (###) so open state survives active-pack
+    // switches and packs sharing a name in different roots don't collide.
     std::snprintf(label, sizeof(label), "%s%s   %d sounds###pk_%s",
                   pk.name.c_str(), active ? "   (active)" : "",
                   static_cast<int>(pk.files.size()), pk.root.c_str());
@@ -230,6 +232,7 @@ void explainer(UiModel& m, UiState& st) {
     ImGui::EndCombo();
   }
   ImGui::SameLine();
+  // Matches CallContext enumerator order (Any, Takeoff, Landing).
   const char* ctxNames[] = {"any call", "takeoff call", "landing call"};
   ImGui::SetNextItemWidth(9 * em);
   ImGui::Combo("##ectx", &st.explainContext, ctxNames, 3);

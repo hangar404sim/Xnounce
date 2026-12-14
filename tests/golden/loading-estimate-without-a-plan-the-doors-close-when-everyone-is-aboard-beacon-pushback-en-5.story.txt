@@ -1,0 +1,21 @@
+# loading estimate: without a plan the doors close when everyone is aboard; beacon, pushback, engines or slides end it sooner
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    78.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    78.50  out    music on
+    78.50  state  Boarding | PreFlight | boarding 78.50..1436.05 | attempt 1 | now -
+    78.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    79.50  note   boarding complete (slides armed)
+    79.50  out    music off
+    79.50  out    play BoardingComplete
+    79.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+    79.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+    79.50  next   ArmDoors on beacon, pushback or engine start
+    87.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+    87.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+    87.50  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
+INFO  purser: boarding complete (slides armed)
+INFO  purser: BoardingComplete playing: BoardingComplete

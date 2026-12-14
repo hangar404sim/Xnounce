@@ -1,9 +1,9 @@
-// xn_ui_bench: how long the window takes to build a frame with a lot of data,
-// how many frames a resize takes to settle, and what the model's per-refresh
-// copies cost. It uses ImGui's null backend and the real B612 fonts, so the
-// numbers are the CPU side of a frame only (no OpenGL). Build it with the
-// release preset for meaningful times:
-//   cmake --build --preset release --target xn_ui_bench &&
+// xn_ui_bench: measures CPU frame-build time under heavy data, resize settle
+// frame counts, and per-refresh log copy cost using ImGui's null backend and
+// real B612 fonts (no OpenGL). Build with the release preset for meaningful
+// timings:
+//
+//   cmake --build --preset release --target xn_ui_bench
 //   build/release/xn_ui_bench
 #include <imgui.h>
 #include <imgui_impl_null.h>
@@ -18,6 +18,7 @@
 
 #include "aircraft/options.h"
 #include "core/pack_library.h"
+#include "sample_model.h"
 #include "ui/panel.h"
 #include "ui/theme.h"
 
@@ -25,8 +26,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-/// A hash of every vertex position of the frame, to see when the layout stops
-/// moving.
+// FNV-1a-style hash of all vertex positions quantized to quarter-pixels, used
+// to detect when ImGui's layout stops changing after a resize.
 std::uint64_t layoutHash() {
   std::uint64_t h = 1469598103934665603ull;
   for (const ImDrawList* dl : ImGui::GetDrawData()->CmdLists)
@@ -39,7 +40,7 @@ std::uint64_t layoutHash() {
   return h;
 }
 
-/// Builds and renders one frame; returns the time it took in microseconds.
+// Builds one ImGui frame and returns its CPU duration in microseconds.
 double frame(xn::ui::UiModel& m, xn::ui::UiState& s, float w, float h) {
   const auto t0 = Clock::now();
   ImGui_ImplNullPlatform_NewFrame();
@@ -72,70 +73,6 @@ Stats stats(std::vector<double> v) {
   return {v[v.size() / 2], v[v.size() * 95 / 100], v.back()};
 }
 
-xn::PackLibrary bigLibrary() {
-  static const char* kNames[] = {"BoardingWelcome[Refueling][Evening].ogg",
-                                 "CrewSeatsLanding[1].ogg",
-                                 "MyCustom~Duty free.ogg",
-                                 "SafetyBriefing[A21N][WiFi].ogg",
-                                 "BoardingStarted.ogg",
-                                 "CallCabinSecureTakeoff.ogg",
-                                 "AfterLanding[Morning].ogg",
-                                 "DescentSeatbelts.ogg"};
-  xn::PackLibrary lib;
-  for (int k = 0; k < 4; ++k) {
-    xn::Pack p;
-    p.name = k == 0 ? "DLH" : "P" + std::to_string(k);
-    p.root = "/packs/" + p.name;
-    const int count = k == 0 ? 1000 : 50;
-    for (int i = 0; i < count; ++i) {
-      const std::string f = std::string(kNames[i % 8]);
-      auto sf = xn::parseSoundFileName(f);
-      if (!sf) continue;
-      sf->relPath = "sub" + std::to_string(i / 8) + "/" + f;
-      sf->path = p.root + "/" + sf->relPath;
-      p.files.push_back(*sf);
-    }
-    lib.packs.push_back(p);
-  }
-  return lib;
-}
-
-void fill(xn::ui::UiModel& m) {
-  m.active = true;
-  m.aircraftGroup = "toliss";
-  m.aircraftName = "ToLiss";
-  m.stage = "Cruise";
-  m.playing = "Cabin crew safety check";
-  m.now.file = "DLH/SafetyBriefing[A21N][WiFi].ogg";
-  m.now.pos = 62;
-  m.now.dur = 288;
-  m.flight.state = 1;
-  m.flight.callsign = "DLH400";
-  m.flight.origin = "EDDM";
-  m.flight.destination = "EGLL";
-  m.flight.routeFrac = 0.4f;
-  for (int k = 0; k < 12; ++k)
-    m.pending.push_back({"Descent", "DescentStarted", 600.0 + k, "", ""});
-  for (int k = 0; k < 200; ++k)
-    m.events.push_back(
-        {13 * 3600.0 + k * 10, 15 * 3600.0 + k * 10, "Boarding welcome",
-         "BoardingWelcome", k % 3 ? "played" : "no sound in pack",
-         k % 3 ? "DLH/BoardingWelcome[Evening].ogg" : "pack DLH has no file",
-         k % 3});
-  for (int k = 0; k < 400; ++k) {
-    xn::LogLine l;
-    l.time = "12:00:00";
-    l.level = k % 7 ? xn::LogLevel::Info : xn::LogLevel::Warn;
-    l.msg = k % 7 ? "purser: stage Cruise, next DescentStarted in 12:30 after "
-                    "the seatbelt sign goes on"
-                  : "no file for WifiAnnouncement in pack DLH";
-    l.count = 1;
-    m.log.push_back(l);
-  }
-  for (int k = 0; k < 30; ++k)
-    m.liveInputs.push_back({"Input " + std::to_string(k), "value"});
-}
-
 }  // namespace
 
 int main() {
@@ -144,6 +81,7 @@ int main() {
   io.IniFilename = nullptr;
   ImGui_ImplNullPlatform_Init();
   ImGui_ImplNullRender_Init();
+  // Match ImgWindow's OpenGL renderer, which ignores VtxOffset.
   io.BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
   xn::ui::addFonts(io.Fonts);
 
@@ -154,14 +92,14 @@ int main() {
   std::vector<xn::SettingDef> defs = xn::coreSettingDefs(settings);
   for (xn::SettingDef& d : xn::aircraftSettingDefs(aircraftOptions))
     defs.push_back(d);
-  xn::PackLibrary lib = bigLibrary();
+  xn::PackLibrary lib = xn::sample::bigLibrary();
   xn::ui::UiModel m;
   m.version = "bench";
   m.settings = &settings;
   m.settingDefs = &defs;
   m.library = &lib;
   m.explain = [](int, int) { return std::vector<std::string>{"x"}; };
-  fill(m);
+  xn::sample::fillBench(m);
 
   std::printf(
       "frame build time, 900 x 720, 1000-file pack, 400 log lines, 200 "
@@ -172,7 +110,7 @@ int main() {
     xn::ui::UiState s;
     s.tab = tab;
     for (int f = 0; f < 10; ++f)
-      frame(m, s, 900, 720);  // warm up: fonts, layout
+      frame(m, s, 900, 720);  // warm up font atlas and layout
     std::vector<double> t;
     for (int f = 0; f < 200; ++f) t.push_back(frame(m, s, 900, 720));
     int vtx = 0;
@@ -196,7 +134,7 @@ int main() {
       frame(m, s, 1100, 720);
       const std::uint64_t h = layoutHash();
       if (f > 0 && h == last) {
-        settled = f;  // frame f drew the same as frame f - 1
+        settled = f;
         break;
       }
       last = h;

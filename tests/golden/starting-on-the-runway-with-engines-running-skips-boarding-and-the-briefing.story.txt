@@ -1,6 +1,6 @@
 # starting on the runway with engines running skips boarding and the briefing
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
     10.25  state  Crew seated for takeoff | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
     10.25  next   -
 --- log ---

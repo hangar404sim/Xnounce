@@ -21,16 +21,16 @@
 
 namespace xn {
 
+/// Manages Xnounce's plugin menu, own commands, and observed aircraft commands.
+/// Main thread only; only one instance may be enabled at a time.
 class Commands {
  public:
-  /// What the menu items and commands do.
   struct Actions {
     std::function<void()> toggleWindow, skip, advance, toggleMute,
         toggleOverwater, rescan, reenable;
-    /// A watched aircraft command was pressed.
+    /// Invoked when an observed aircraft command begins (`xplm_CommandBegin`).
     std::function<void(const ObservedCommand&)> observed;
   };
-  /// What the menu shows as ticked or greyed out.
   struct MenuState {
     bool muted = false, overwater = false, safeMode = false, active = false;
   };
@@ -39,17 +39,16 @@ class Commands {
   Commands(const Commands&) = delete;
   Commands& operator=(const Commands&) = delete;
 
-  /// XPluginEnable: creates the commands and the menu and starts handling
-  /// them.
+  /// Creates Xnounce's XPLM commands and plugin menu (call from XPluginEnable).
   void enable();
-  /// XPluginDisable: the reverse.
+  /// Unregisters all handlers (including observed commands) and destroys the
+  /// plugin menu (call from XPluginDisable).
   void disable();
   void updateMenu(const MenuState& state);
 
-  /// Starts watching these aircraft commands. Logs the ones the aircraft
-  /// doesn't have.
+  /// Registers pass-through handlers for `commands`, replacing any previously
+  /// observed set. Missing aircraft commands are logged.
   void observe(const std::vector<ObservedCommand>& commands);
-  /// Stops watching.
   void stopObserving();
 
  private:

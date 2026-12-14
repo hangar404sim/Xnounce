@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/pack_library.h`; the interface is documented there.
 #include "core/pack_library.h"
 
 #include <algorithm>
@@ -73,7 +71,8 @@ void scanPackFiles(Pack& pack, const std::atomic<bool>* cancel) {
     }
     std::error_code ec2;
     if (it->is_symlink(ec2) &&
-        it->is_directory(ec2)) {  // links in a pack are never followed
+        it->is_directory(ec2)) {  // Never follow directory symlinks to prevent
+                                  // traversal cycles or escaping the pack root.
       it.disable_recursion_pending();
       continue;
     }
@@ -109,7 +108,8 @@ void scanPackFiles(Pack& pack, const std::atomic<bool>* cancel) {
     for (const std::string& w : f.warnings)
       pack.warnings.push_back(relSlash + ": " + w);
     if (!f.type) {
-      // § 1.2: a custom sound is never played.
+      // Custom (non-Fenix) sounds are reported as warnings and never played
+      // (docs/VP_SPEC.md § 1.2).
       const char* hint = fenixRenameHint(f.typeName);
       pack.warnings.push_back(
           relSlash + ": '" + f.typeName +
@@ -157,13 +157,17 @@ int Pack::countOf(AnnType t) const {
 std::vector<AnnType> Pack::missingTypes() const {
   std::vector<AnnType> out;
   for (int k = 0; k < kAnnTypeCount; ++k)
-    if (countOf(static_cast<AnnType>(k)) == 0)
+    if (!optionalType(static_cast<AnnType>(k)) &&
+        countOf(static_cast<AnnType>(k)) == 0)
       out.push_back(static_cast<AnnType>(k));
   return out;
 }
 
 std::vector<int> Pack::variantChoices() const {
   std::vector<int> out;
+  // Per-type bitmask: bit 0 (1) = has variant 0 / untagged file,
+  // bit 1 (2) = has numbered variant (> 0); 3 means variant 0 competes with
+  // numbered variants and stays selectable (docs/VP_SPEC.md § 3.4, D-27).
   std::array<unsigned char, kAnnTypeCount> seen{};
   for (const SoundFile& f : files) {
     if (!f.type) continue;
@@ -233,6 +237,8 @@ PackLibrary scanPacks(const std::vector<std::string>& roots,
         add(top, "", false);
         continue;
       }
+      // Non-pack-id folder: wrapper containing pack-id subfolders, or a
+      // standalone mapping-only pack (docs/VP_SPEC.md § 1.1).
       std::vector<fs::path> inner;
       for (const fs::path& sub : listDirs(top))
         if (isPackIdName(u8(sub.filename()))) inner.push_back(sub);

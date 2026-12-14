@@ -1,7 +1,3 @@
-/// @file
-/// Implements `src/audio/chime.h`: a 2.8 s buzz at 300 Hz with odd harmonics
-/// and a 25 Hz flutter, modeled on a recording of the A320's.
-
 #include "audio/chime.h"
 
 #include <algorithm>
@@ -14,7 +10,9 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-// The buzzer's shape.
+// Spectral and amplitude-envelope parameters measured from an A320 cockpit call
+// buzzer recording: 300 Hz fundamental, 15 odd-dominated harmonics, and 25 Hz
+// amplitude flutter. Phases are in radians.
 constexpr double kF0 = 300.0;  // Hz
 constexpr int kHarmonics = 15;
 constexpr double kLevelDb[kHarmonics] = {0.0,   -32.4, -12.3, -46.9, -22.1,
@@ -27,7 +25,7 @@ constexpr double kFlutterHz = 25.0;
 constexpr double kFlutterDepth[3] = {0.211, 0.014, 0.073};
 constexpr double kFlutterPhase[3] = {-2.121, -0.364, 2.96};
 constexpr double kLengthS = 2.78, kAttackS = 0.20, kReleaseS = 0.24;
-constexpr double kPeak = 0.7;  // of full scale
+constexpr double kPeak = 0.7;  // Fraction of full scale.
 
 }  // namespace
 
@@ -39,6 +37,7 @@ std::shared_ptr<PcmBuffer> makeCockpitBuzzer(int rate) {
   double amp[kHarmonics];
   for (int k = 0; k < kHarmonics; ++k)
     amp[k] = std::pow(10.0, kLevelDb[k] / 20.0);
+  // Drop harmonics within 100 Hz of Nyquist to avoid aliasing.
   const int top =
       std::min(kHarmonics, static_cast<int>((rate / 2.0 - 100.0) / kF0));
 
@@ -54,7 +53,7 @@ std::shared_ptr<PcmBuffer> makeCockpitBuzzer(int rate) {
       flutter +=
           kFlutterDepth[m] *
           std::cos(2 * kPi * (m + 1) * kFlutterHz * t + kFlutterPhase[m]);
-    double env = 1.0;  // the fade in and out
+    double env = 1.0;  // Raised-cosine attack/release envelope.
     if (i < attack)
       env = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(i) /
                                  static_cast<double>(attack));
@@ -75,8 +74,8 @@ std::shared_ptr<PcmBuffer> makeCockpitBuzzer(int rate) {
 }
 
 std::shared_ptr<PcmBuffer> makeSingleChime(int rate) {
-  // A struck tone near 1.2 kHz with two inharmonic partials, decaying over
-  // a second and a half.
+  // Struck metallic chime: 1.5 s decay with three inharmonic {Hz, gain}
+  // partials whose decay rate increases with frequency, plus a 4 ms attack.
   rate = std::max(8000, rate);
   const size_t n = static_cast<size_t>(1.5 * rate);
   const double partials[3][2] = {{1180.0, 1.0}, {2950.0, 0.35}, {4130.0, 0.15}};

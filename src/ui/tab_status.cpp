@@ -1,7 +1,7 @@
 /// @file
-/// The Status tab: the Cabin and Flight cards side by side (stacked when
-/// narrow), Recent and Coming up stretched to fill, the Aircraft card at the
-/// bottom; the dormant card on an unsupported aircraft.
+/// Status tab: Cabin and Flight cards side by side (stacked when narrow),
+/// Recent and Coming up stretched to fill down to the Aircraft card, or the
+/// dormant card when no supported aircraft is active.
 #include <imgui.h>
 
 #include <algorithm>
@@ -17,9 +17,9 @@ namespace xn::ui {
 
 namespace {
 
-const char* kPlay = "\xE2\x96\xB6";   // the play glyph
-const char* kArrow = "\xE2\x86\x92";  // an arrow
-const char* kDot = "\xC2\xB7";        // a middle dot
+const char* kPlay = "\xE2\x96\xB6";   // U+25B6 BLACK RIGHT-POINTING TRIANGLE
+const char* kArrow = "\xE2\x86\x92";  // U+2192 RIGHTWARDS ARROW
+const char* kDot = "\xC2\xB7";        // U+00B7 MIDDLE DOT
 
 std::string when(const UiModel::Pending& p, double age) {
   const double sec = countdown(p.inSec, age);
@@ -44,7 +44,8 @@ void drawDormant(UiModel& m) {
   BeginCard("##dormant", 0, p.cardWarn, w);
   ImGui::Spacing();
   if (m.oldPlugin) {
-    // The same plugin under its old name is running: stay out of its way.
+    // Legacy FXAnnounce plugin is also loaded; stay dormant to avoid duplicate
+    // audio (docs/ARCHITECTURE.md § 5.1).
     pushFont(fonts().bold, 1.4f);
     TextCentered("OLD VERSION INSTALLED", p.cardWarn);
     ImGui::PopFont();
@@ -90,27 +91,34 @@ float cabinCard(UiModel& m, float minH) {
         boardingProgress(m.boardingFrac, m.boardingLeftSec, m.ageSec);
     ImGui::Spacing();
     Progress(frac, p.cardButton, p.accent);
-    char buf[96];
+    // Negative boardingLeftSec means the aircraft's turnaround service controls
+    // completion, so no countdown is shown (docs/VP_SPEC.md § 4.1c).
+    const std::string left =
+        m.boardingLeftSec >= 0
+            ? std::string("  ") + kDot + "  complete in " +
+                  mmssText(countdown(m.boardingLeftSec, m.ageSec))
+            : std::string("  ") + kDot + "  complete when loaded";
+    char buf[128];
     std::snprintf(
-        buf, sizeof(buf), "%s%d %%  %s  complete in %s",
+        buf, sizeof(buf), "%s%d %%%s",
         m.boardingPax > 0
             ? (std::to_string(m.boardingPax) + " pax  " + kDot + "  ").c_str()
             : "",
-        static_cast<int>(frac * 100.0f + 0.5f), kDot,
-        mmssText(countdown(m.boardingLeftSec, m.ageSec)).c_str());
+        static_cast<int>(frac * 100.0f + 0.5f), left.c_str());
     wrappedColored(buf, p.cardDim);
     Tooltip(
-        "Boarding takes a modeled time for the passengers on board (with a "
-        "SimBrief plan, it ends about 10 min "
-        "before the ETD). Beacon, pushback, engine start or a cabin call "
-        "end it sooner.");
+        "The doors close when the passengers, the fuel and the cargo are "
+        "aboard, and with a SimBrief plan not before 10 min before the ETD. "
+        "A cabin call halves the loading time; three close the doors now, as "
+        "do the beacon, pushback or engine start.");
   }
   if (!m.boardingNote.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, p.cardWarn);
     ImGui::TextWrapped("%s", m.boardingNote.c_str());
     ImGui::PopStyleColor();
   }
-  // The cabin crew's actions (VP_SPEC § 4.7), while any is switched on.
+  // Summarize active cabin-crew actions (docs/VP_SPEC.md § 4.7); unavailable
+  // actions are folded into the tooltip rather than the inline list.
   std::string crew, tip = m.crewNote;
   for (const UiModel::CrewAction& a : m.crewActions) {
     if (!a.on) continue;
@@ -163,13 +171,12 @@ float flightCard(UiModel& m, float minH) {
     ImGui::TextUnformatted(f.etd.c_str());
     if (!f.boarding.empty()) {
       const float need = ImGui::GetFontSize() +
-                         ImGui::CalcTextSize("Boarding").x +
+                         ImGui::CalcTextSize("Start boarding by").x +
                          ImGui::GetStyle().ItemSpacing.x +
                          ImGui::CalcTextSize(f.boarding.c_str()).x;
       ImGui::SameLine(0, ImGui::GetFontSize());
-      if (ImGui::GetContentRegionAvail().x < need)
-        ImGui::NewLine();  // no room: on its own line
-      ImGui::TextDisabled("Boarding");
+      if (ImGui::GetContentRegionAvail().x < need) ImGui::NewLine();
+      ImGui::TextDisabled("Start boarding by");
       ImGui::SameLine();
       ImGui::TextUnformatted(f.boarding.c_str());
     }
@@ -197,13 +204,15 @@ float wrapHeight(const std::string& text, float width) {
       .y;
 }
 
-// How many rows fit below the cursor in a card `minH` tall (0: no limit).
+// Returns how many pre-measured rows fit in the remaining height of a card of
+// height `minH` (<= 0 means unconstrained), always keeping at least `minRows`.
 int fitRows(const std::vector<float>& heights, float minH, int minRows,
             int maxRows) {
   const int n = std::min(maxRows, static_cast<int>(heights.size()));
   if (minH <= 0) return n;
-  const float limit = minH - ImGui::GetFontSize() * 0.8f -
-                      ImGui::GetCursorPosY();  // the bottom padding
+  // Reserve bottom padding (matches cardPadY() = 0.8 em in widgets.cpp).
+  const float limit =
+      minH - ImGui::GetFontSize() * 0.8f - ImGui::GetCursorPosY();
   float used = 0;
   int k = 0;
   for (; k < n; ++k) {
@@ -227,7 +236,8 @@ float recentCard(UiModel& m, int maxRows, float minH) {
     wrappedColored("Nothing has played on this flight yet.", pal().cardDim);
     return EndCard();
   }
-  // Rows wrap; show what fits.
+  // Pre-measure wrapped row heights (up to the 8-row wide cap) so fitRows
+  // clips to the card's target height instead of overflowing.
   const float timeW = em * 4.2f;
   const float textW =
       ImGui::GetContentRegionAvail().x - timeW - style.CellPadding.x * 4.0f;
@@ -237,10 +247,8 @@ float recentCard(UiModel& m, int maxRows, float minH) {
                                wrapHeight(recentText(m.events[k]), textW)) +
                       style.CellPadding.y * 2.0f);
   const int rows = fitRows(heights, minH, 1, maxRows);
-  if (ImGui::BeginTable(
-          "##rc", 2,
-          ImGuiTableFlags_SizingStretchProp)) {  // the padding comes
-                                                 // from drawStatus
+  // Inherits the vertical CellPadding pushed around the band in drawStatus.
+  if (ImGui::BeginTable("##rc", 2, ImGuiTableFlags_SizingStretchProp)) {
     ImGui::TableSetupColumn("t", ImGuiTableColumnFlags_WidthFixed, timeW);
     ImGui::TableSetupColumn("w", ImGuiTableColumnFlags_WidthStretch);
     for (int k = 0; k < rows; ++k) {
@@ -269,7 +277,7 @@ float comingCard(UiModel& m, int maxRows, float minH) {
     wrappedColored("Nothing pending.", pal().cardDim);
     return EndCard();
   }
-  // Name and time split 1.25 : 1, as in beginRows.
+  // Column width weights (1.25 : 1) match beginRows().
   const float inner =
       ImGui::GetContentRegionAvail().x - style.CellPadding.x * 4.0f;
   const float nameW = inner * 1.25f / 2.25f, whenW = inner / 2.25f;
@@ -338,8 +346,9 @@ float aircraftCard(UiModel& m) {
   return EndCard();
 }
 
-// Two cards in a row, of equal height (from the last frame); `fillH`
-// stretches them to a target.
+// Renders two cards side by side when `wide` (equalized using the previous
+// frame's max height in `rowH`, stretched to at least `fillH`), or stacked
+// vertically when narrow.
 template <typename A, typename B>
 void cardRow(bool wide, float& rowH, A left, B right, float fillH = 0) {
   if (wide) {
@@ -349,8 +358,9 @@ void cardRow(bool wide, float& rowH, A left, B right, float fillH = 0) {
     const bool open = ImGui::BeginTable(
         "##row", 2,
         ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoPadOuterX);
-    ImGui::PopStyleVar();  // only for this table; the cards' tables use the
-                           // caller's
+    // Pop immediately after BeginTable so the gutter padding applies only to
+    // the outer layout table and not to tables nested inside the cards.
+    ImGui::PopStyleVar();
     if (open) {
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
@@ -394,17 +404,20 @@ void drawStatus(UiModel& m, UiState& st) {
   ImGui::PopID();
   ImGui::Spacing();
 
-  // The band fills down to the Aircraft card: 2 to 8 rows, 2 to 3 when
-  // stacked.
+  // Stretch the Recent/Coming up band to fill down to the Aircraft card using
+  // heights measured on the previous frame (one-frame lag on resize). Wide mode
+  // fits 2-8 rows; stacked mode caps at 2-3 so the Aircraft card stays near.
   const float aircraftH = st.cardRowH[2] > 0 ? st.cardRowH[2] : em * 4.5f;
   const float cellY = em * 0.28f;
   const float rowH = ImGui::GetTextLineHeight() + cellY * 2.0f;
+  // Approximate card chrome: top/bottom padding (2 * 0.8 em) + CardTitle + gap.
   const float overhead = em * 0.8f * 2.0f + em * 1.2f + style.ItemSpacing.y;
   const float space =
       ImGui::GetContentRegionAvail().y - aircraftH - style.ItemSpacing.y * 2.0f;
   const int rows =
       std::clamp(static_cast<int>((space - overhead) / rowH), 2, wide ? 8 : 3);
-  // The row table adds a few pixels, measured last frame.
+  // Subtract extra vertical chrome added by cardRow's outer table (measured
+  // last frame) so the Aircraft card sits flush without causing a scrollbar.
   const float fill = wide ? std::max(0.0f, space - st.cardRowH[3]) : 0.0f;
   const float given = std::max(st.cardRowH[1], fill);
   const float bandTop = ImGui::GetCursorPosY();
@@ -417,6 +430,7 @@ void drawStatus(UiModel& m, UiState& st) {
   ImGui::PopStyleVar();
   ImGui::PopID();
   ImGui::Spacing();
+  // Measure the outer table's vertical overhead for next frame's `fill`.
   if (wide)
     st.cardRowH[3] = std::clamp(
         ImGui::GetCursorPosY() - bandTop - given - style.ItemSpacing.y * 2.0f,

@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/aircraft/zibo737/zibo737_actions.h`; the interface is
-/// documented there.
 #include "aircraft/zibo737/zibo737_actions.h"
 
 #include <cmath>
@@ -37,16 +34,17 @@ int wholeOf(const DataRef& r) {
   return v ? static_cast<int>(std::lround(*v)) : -1;
 }
 
-/// The light settings the Aircraft check can try, one row each; night and
-/// sleep share a button.
+// Light presets offered by the Aircraft check (kNight and kSleep share one
+// toggle command).
 constexpr int kCheckLights[] = {kWhiteBright, kTakeoffLanding, kCruise,
                                 kWhiteMedium, kNight};
 constexpr double kChimeSettleS = 2;
 constexpr double kLightSettleS = 3;
 constexpr double kStairsSettleS = 75;
 
-/// The LevelUp's cabin crew announcements (fmod/GUIDS.txt): silenced
-/// (docs/aircraft/zibo737.md § 5). The flush stays.
+// LevelUp cabin crew FMOD events (fmod/GUIDS.txt) to silence
+// (docs/aircraft/zibo737.md § 4). The lavatory flush (RAND_Flush) is left
+// unmuted.
 const char* const kCrewEvents[] = {
     "event:/b737ng/equipment/alerts/crew/cabin/AT_safety_demo",
     "event:/b737ng/equipment/alerts/crew/cabin/CRW_arrivexcheck",
@@ -61,7 +59,7 @@ const char* const kCrewEvents[] = {
     "event:/b737ng/equipment/alerts/crew/cabin/FA_start_service",
     "event:/b737ng/equipment/alerts/crew/cabin/FA_strapped_in",
 };
-/// The captain's messages: they play, and Xnounce waits for them.
+// Captain messages stay audible; Xnounce waits while any of them plays.
 const char* const kCaptainEvents[] = {
     "event:/b737ng/equipment/alerts/crew/cabin/CPT_cruise",
     "event:/b737ng/equipment/alerts/crew/cabin/CPT_descent",
@@ -82,8 +80,9 @@ Actions::Actions(const Options& options)
 }
 
 void Actions::activate(bool zibo) {
-  // A livery change activates again without a deactivation: what was held is
-  // put back first, so the aircraft's own values are what is remembered.
+  // Livery reloads re-activate without calling deactivate(); restore held
+  // options first so the subsequent hold re-captures the aircraft's own values
+  // rather than our 0 override.
   if (active_) release(false);
   zibo_ = zibo;
   active_ = true;
@@ -99,8 +98,8 @@ void Actions::activate(bool zibo) {
     h.ref.resolve();
     h.hold.forget();
   }
-  // The LevelUp's crew announcements are FMOD events no dataref switches
-  // off: they are silenced through X-Plane's FMOD Studio.
+  // LevelUp's crew announcements are FMOD events with no dataref switch, so
+  // silence them directly through X-Plane's FMOD Studio.
   fmod_.reset();
   fmodWhy_.clear();
   silencing_ = false;
@@ -117,7 +116,6 @@ void Actions::activate(bool zibo) {
       logInfo("aircraft sounds: can't be reached (%s)", fmodWhy_.c_str());
   }
 
-  // The commands the actions need, looked up once.
   std::vector<std::string> names = {kAirstairsToggle};
   for (int k = 0; k < kDoorCount; ++k) {
     names.emplace_back(doorInfo(static_cast<Door>(k)).open);
@@ -139,8 +137,6 @@ void Actions::activate(bool zibo) {
                        : "LevelUp's sounds have no cabin chime a plugin can "
                          "sound: X-Plane's chime plays";
 
-  // The Aircraft check: every door the model has, the airstairs, each light
-  // setting, the chime and the announcement options.
   checkList_.clear();
   for (int k = 0; k < kDoorCount; ++k)
     if (door_[k].good()) checkList_.push_back({Check::DoorRow, k});
@@ -240,7 +236,7 @@ void Actions::tick(const CabinPlan& plan, const SimState& s) {
   if (!active_) return;
   now_ = s.t;
 
-  // The Zibo's crew announcements, while they are silenced.
+  // Hold Zibo's crew volume at 0 while silencing is enabled.
   const bool hold = silenceOn();
   for (Held& h : held_) {
     if (!h.ref.good() || (h.zibOnly && !zibo_)) continue;
@@ -387,7 +383,8 @@ std::vector<CheckRow> Actions::checks() const {
       case Check::Option:
         r.label = std::string(held_[c.index].what) + " (" +
                   held_[c.index].ref.name() + ")";
-        r.available = false;  // shown only; held by the actions
+        r.available =
+            false;  // display-only; managed automatically by silencing
         break;
     }
     if (static_cast<int>(k) == tried_.row) r.result = tried_.result;

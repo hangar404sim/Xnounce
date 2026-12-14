@@ -10,7 +10,7 @@ A319, A320 and A321, the Zibo 737-800 and the LevelUp 737-600 to -900ER.
 ## 1. Source tree
 | Folder | What | Depends on |
 |---|---|---|
-| `src/core/` | Airline Packs (scan, file names, legacy aliases, tags), file selection, which pack is active, settings and the ini format, the SimBrief OFP (check, tracker, boarding schedule), the flight trace recorder and reader, the log, the aircraft type (`aircraft_type.h`: tags, factors, boarding lead, cockpit wording) and the simulator snapshot (`sim_state.h`) | C++17 only |
+| `src/core/` | Airline Packs (scan, file names, legacy aliases, tags), file selection, which pack is active, settings and the ini format, the SimBrief OFP (check, tracker, the plan's ETD, fuel and freight), the flight trace recorder and reader, the log, the aircraft type (`aircraft_type.h`: tags, factors, cockpit wording) and the simulator snapshot (`sim_state.h`) | C++17 only |
 | `src/core/purser/` | The Virtual Purser: one class, one file per stage of the flight (boarding, departure, the pilots' signals, flight, arrival, the queue and interphone, the labels the window shows) | C++17 only |
 | `src/core/cabin_crew/` | The cabin crew's plan for the aircraft (`CabinCrew`: doors and cabin lights from the purser's stage) and the follow-up of each action (`ActionTracker`) (§ 4 rule 4, VP_SPEC § 4.7) | C++17 only |
 | `src/aircraft/` | The interface to an aircraft (`module.h`) and to its cabin actions (`actions.h`), the list of modules (`registry.cpp`), the X-Plane values every aircraft shares (`xp_common`), the settings of all modules (`options`), reading traces of any version (`trace_compat`) | `module.h`, `actions.h`, `options`, `trace_compat`: C++17 only. `registry`, `xp_common`: XPLM |
@@ -21,6 +21,8 @@ A319, A320 and A321, the Zibo 737-800 and the LevelUp 737-600 to -900ER.
 | `src/ui/` | The window: ImgWindow host, themes, widgets and one file per tab, `tab_*.cpp` (pure ImGui, except `window.cpp` and `fonts.cpp`; § 7) | Dear ImGui, ImgWindow |
 | `src/plugin.cpp` | X-Plane's entry points | everything |
 | `tools/replay/` | Replaying the purser on a recorded flight: the `xn_replay` command and the golden stories of the tests | C++17 only |
+| `tools/common/`, `tools/ui_bench/`, `tools/shots/` | Window models with made-up data (`sample_model`), the UI benchmark, and `xn_shots`: the window's tabs drawn with ImGui's null platform backend and rasterized on the CPU into the README's PNGs (`docs/img/`) | Dear ImGui; `xn_shots`: stb_image_write |
+| `tools/readme_art/` | The README's header and feature pictures: HTML in B612 (the fonts with their licence) around the `xn_shots` pictures, rendered by headless Chrome (`render.sh`) | none (developer tool) |
 | `tests/` | Unit tests (`core/`, `audio/`, `aircraft/`, `app/`), the headless UI test (`ui/`), golden stories (`golden/`), fixtures, helpers (`support/`) | doctest, Dear ImGui |
 
 Rules, enforced by the build where possible:
@@ -80,15 +82,25 @@ sbh/* datarefs ─► SimbriefSource ─► FlightPlanService ─► OFP check, 
 - **Main thread:** all XPLM calls, the purser, the queue, the UI.
 - **Workers:**
   - a pack scan worker: filesystem only;
-  - a decode worker: file read and Vorbis decode into a PCM buffer, plus its muffled (low-passed) copy for the
-    closed-door voice (VP_SPEC § 4.5). Every file is brought to its loudness first (announcements and music each to
-    their own). Announcements and music are kept as the airframe's PA copy (VP_SPEC § 4.6): with the Worn or Old
-    preset the worker ages the sound, the muffled copy is made from the aged mono sound, and the cabin acoustics turn
-    the clear copy into stereo last. One PA copy of a file is kept; the interphone asks for the clean (levelled,
-    mono) sound. A stereo PA copy takes twice the memory: a six-minute music track is about 100 MB with its muffled
-    copy, within the 192 MB cache. Announcements are queued ahead of music tracks. Changing the cutoff, the preset,
-    the airframe, the loudness or the acoustics empties the cache (a decode started before the change is dropped);
+  - two decode workers, one for announcements and one for the boarding music, so an announcement never waits
+    behind a long music track. Each reads and decodes a file into a PCM buffer, plus its muffled (low-passed) copy
+    for the closed-door voice (VP_SPEC § 4.5). With "Boost quiet audio" a quiet file is raised first (announcements
+    and music each to their own level; a loud one is never lowered). Announcements and music are kept as the
+    airframe's PA copy (VP_SPEC § 4.6): with the Worn or Old preset the worker ages the sound by the PA wear amount,
+    the muffled copy is made from the aged mono sound, and the cabin acoustics turn the clear copy into stereo last.
+    One PA copy of a file is kept; the interphone asks for the clean mono sound. Announcements live in a 192 MB LRU
+    cache, up to 30 min a file. The music lives in its own slot outside it, the playing track and the next; a buffer
+    a voice plays is never freed under it. A music file is decoded at half its rate or less (22.05 kHz from 44.1 kHz,
+    24 kHz from 48 kHz; low-passed as it decodes, before the PA processing, which carries nothing above that), so a
+    30-minute track takes about 240 MB in stereo with its muffled copy, and tracks up to 60 min are accepted. A
+    music file that fails (too long, damaged) is named on the Packs tab. Changing the cutoff, the preset, the wear,
+    the airframe, the boost or the acoustics empties the cache (a decode started before the change is dropped);
     voices that are playing keep their buffer.
+  - **Music looping** (VP_SPEC § 4.1): the player keeps the track's buffer while the music is wanted. A track that
+    ends starts again from that buffer, or the next track of the pack starts when it is ready, so a loop never waits
+    for a decode. The purser sends its wish for music again whenever the player has none (after a sound-bank reload
+    or a pack rescan cleared it). Every start, loop, stop and failure is logged with its reason, and the trace's
+    `music` column records the state.
   They hand results back through mutex-protected queues that the flight loop drains. They never call XPLM.
 - On plugin disable, workers are cancelled and joined before anything they reference is destroyed.
 
@@ -155,7 +167,7 @@ sbh/* datarefs ─► SimbriefSource ─► FlightPlanService ─► OFP check, 
 | `Resources/plugins/Xnounce/{lin,win,mac}_x64/Xnounce.xpl` | the plugin, signature `nacelle.xnounce` |
 | `Resources/plugins/AirlinePacks/` | packs (user-installed), plus optional `liveries.ini` and `airlines.tsv`. The release zip ships it empty except for `PUT_YOUR_PACKS_HERE.txt`; only sub-folders are scanned, so loose files are ignored |
 | `<livery>/airlinepack.cfg` | optional per-livery mapping |
-| `Output/preferences/Xnounce.ini` | settings (written by the UI) |
+| `Output/preferences/Xnounce.ini` | settings, written by the UI and self-documenting: every key has a comment above it (what it does, its values or range, its default) in the order of the Settings pages, so it can be edited in a text editor before X-Plane starts. Read once at start; `[general] reset = yes` restores the defaults then. Keys of other versions are kept at the end |
 | `Output/Xnounce.log` | the plugin's own log (rotated at 1 MB, one backup). `Log.txt` gets one-line summaries |
 | `Output/Xnounce/*.xntrace.csv` | recorder output (when enabled); `xn_replay` reads it |
 | `Resources/plugins/simbrief_hub/` | optional companion plugin (not ours); Xnounce only reads its datarefs |
@@ -240,13 +252,18 @@ call, which aircraft are supported) comes from the aircraft module through the m
   (`fonts/*.inc`, made with Dear ImGui's `binary_to_compressed_c`). The licence ships in the zip.
 - **Status** is one page in bands, all cards: Cabin (stage, what plays, boarding progress: modeled time, not a
   passenger flow) and Flight (airline name from the airline table, callsign, a route bar from the great-circle
-  distance between the SimBrief airports and the aircraft, ETD and boarding time) side by side; then Recent and
+  distance between the SimBrief airports and the aircraft, ETD, the start-by time before boarding and the
+  doors-close time or the delay during it) side by side; then Recent and
   Coming up, which stretch down to the Aircraft card (livery, pack) at the bottom and show as many rows as fit (at
   least 1 and 2, at most 8). Text in the cards wraps; the rows are measured wrapped. Narrow windows stack the cards
   (and show 3 rows).
 - **Names:** announcements are shown in plain English (`annTypeLabel`); the Fenix name is in the tooltip.
 - **Settings tab:** a sidebar of pages (`SettingDef::page`: Announcements, Sound, Boarding, Timing, the aircraft page,
-  Display, Advanced); the ini sections don't depend on it. The aircraft page is named after the loaded aircraft's
+  Display, Advanced); the ini sections don't depend on it. The PA, Music, Interphone and Chime volume sliders have a
+  **Test** button (`SettingDef::test`): the model's `onTestSound` asks the app, which on its next main tick has the
+  player play an 8 s sample of that kind (a BoardingWelcome, the boarding music, a CabinSecured on the interphone,
+  the chime) through the full hearing model, so the level is heard as it will be where the user sits. A test is
+  refused while an announcement or a call plays. The aircraft page is named after the loaded aircraft's
   module ("ToLiss") and shows that module's settings; while dormant it lists every module's settings under its name.
   Changes apply at once: a checkbox or combo on click, a slider or text field when it is released
   (`onSettingsChanged`: apply, save the ini, rescan if the pack folders changed).

@@ -1,9 +1,7 @@
 /// @file
-/// The cabin PA and its power (VP_SPEC § 4.6): without AC power the PA and the
-/// music are silent; on a transfer (the source powering the AC buses changes,
-/// or the power is lost for under 3 s) they go silent for one to two seconds.
-/// A pure state machine fed every frame; the player multiplies its cabin
-/// volumes by its gain.
+/// Cabin PA electrical power state machine (docs/VP_SPEC.md § 4.6, D-13, D-31).
+/// Silences cabin PA and music when AC power is lost, and inserts a 1..2 s
+/// cut-out on AC bus source transfers or power interruptions under 3 s.
 #pragma once
 
 #include <cstdint>
@@ -12,24 +10,25 @@ namespace xn {
 
 class PaPowerCut {
  public:
-  /// @param seed Picks the length of each cut-out, repeatably.
+  /// @param seed Deterministic PRNG seed for cut-out lengths (0 becomes 1).
   explicit PaPowerCut(uint64_t seed = 1);
 
-  /// Advances to time `t` (seconds) and returns the gain, 0 to 1.
-  /// @param powered The AC buses that feed the cabin have power.
-  /// @param source Which source powers them (aircraft-specific id), or -1
-  ///        when the aircraft doesn't say.
-  /// @param enabled The setting "Cut out on power transfer". Off, transfers
-  ///        don't cut out, but without power the PA is still silent.
+  /// Advances the power state to monotonic time `t` (seconds) and returns the
+  /// smoothed cabin gain in [0, 1].
+  /// @param powered True while the AC buses feeding the cabin are energized.
+  /// @param source Aircraft-specific AC source ID, or -1 if unknown.
+  /// @param enabled Enables transfer cut-outs; unpowered buses still silence
+  ///        the PA even when false.
   float update(double t, bool powered, int source, bool enabled);
   float gain() const { return gain_; }
-  /// True while a cut-out holds the PA silent.
+  /// True while AC power is absent or a transfer cut-out is active.
   bool cutting() const { return cutUntil_ > lastT_ || !lastPowered_; }
 
  private:
   double pickLength();
 
   uint64_t rng_;
+  // Negative sentinel values mean unset / inactive.
   double lastT_ = -1;
   bool lastPowered_ = true;
   int lastSource_ = -1;

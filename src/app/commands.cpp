@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/app/commands.h`; the interface is documented there.
 #include "app/commands.h"
 
 #include <cstdint>
@@ -11,8 +9,8 @@ namespace xn {
 
 namespace {
 
-/// X-Plane hands a handler one pointer. There is one `Commands` object, and
-/// that pointer carries the index of the command.
+// XPLM callbacks only provide one void* refcon, which we use for the command
+// or menu item index, so callbacks reach the active instance via this global.
 Commands* gCommands = nullptr;
 
 void* asRefcon(intptr_t k) { return reinterpret_cast<void*>(k); }
@@ -20,8 +18,10 @@ void* asRefcon(intptr_t k) { return reinterpret_cast<void*>(k); }
 }  // namespace
 
 Commands::Commands(Actions actions) : actions_(std::move(actions)) {
-  // The first six are the commands the menu uses. The rest are the same
-  // actions under their FXAnnounce names.
+  // Canonical xnounce/... commands first (own_[0] is bound directly to the
+  // Show/hide menu item in buildMenu()), followed by legacy fxannounce/...
+  // aliases so existing user bindings keep working (docs/ARCHITECTURE.md
+  // § 5.1).
   own_ = {
       {"xnounce/window_toggle", "Xnounce: show/hide the window",
        &Actions::toggleWindow},
@@ -97,7 +97,8 @@ void Commands::observe(const std::vector<ObservedCommand>& commands) {
     if (!w.ref) missing += std::string(missing.empty() ? "" : ", ") + c.name;
     watched_.push_back(std::move(w));
   }
-  // Registered after the list is complete: the handler gets an index into it.
+  // inBefore = 1 registers ahead of the aircraft's own handler so we observe
+  // presses without consuming them (docs/ARCHITECTURE.md § 4, rule 4).
   for (intptr_t k = 0; k < static_cast<intptr_t>(watched_.size()); ++k)
     if (watched_[static_cast<size_t>(k)].ref)
       XPLMRegisterCommandHandler(watched_[static_cast<size_t>(k)].ref,

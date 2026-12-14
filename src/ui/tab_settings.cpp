@@ -1,7 +1,7 @@
 /// @file
-/// The Settings tab: a sidebar of pages. Changes apply at once: a checkbox or
-/// combo on click, a slider or text field on release. Sliders edit the value
-/// live, so a volume is heard while dragging.
+/// Settings tab: sidebar-navigated pages built from `SettingDef` descriptors.
+/// Checkboxes and combos commit on click; sliders and text inputs mutate
+/// values live (so volumes audition while dragging) and commit on deactivation.
 #include <imgui.h>
 
 #include <algorithm>
@@ -21,11 +21,11 @@ namespace xn::ui {
 
 namespace {
 
-// Levels shown as percentages.
+// Normalized float settings displayed as percentages in the UI.
 bool isLevel(const char* key) {
   for (const char* k :
        {"master_volume", "pa_volume", "music_volume", "interphone_volume",
-        "chime_volume", "exterior_gain", "floor", "door_leak"})
+        "chime_volume", "exterior_gain", "floor", "door_leak", "pa_wear"})
     if (std::strcmp(key, k) == 0) return true;
   return false;
 }
@@ -40,11 +40,16 @@ void labelCell(const char* label, const char* help) {
   ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
-// One setting's row. True when it should be applied and saved now.
-bool settingRow(const SettingDef& d) {
+// Draws one setting row and returns true when the edit should be committed.
+bool settingRow(const SettingDef& d, UiModel& m) {
   bool commit = false;
   ImGui::PushID(d.key);
   labelCell(d.label, d.help);
+  const bool test = d.test >= 0 && d.type == SettingType::Float;
+  const ImGuiStyle& style = ImGui::GetStyle();
+  const float testW =
+      ImGui::CalcTextSize("Test").x + style.FramePadding.x * 2.0f;
+  if (test) ImGui::SetNextItemWidth(-(testW + style.ItemSpacing.x));
   switch (d.type) {
     case SettingType::Bool:
       commit = ImGui::Checkbox("##v", d.b);
@@ -78,6 +83,16 @@ bool settingRow(const SettingDef& d) {
         ImGui::SliderFloat("##v", d.f, d.min, d.max, "%.2f");
       }
       commit = ImGui::IsItemDeactivatedAfterEdit();
+      if (test) {
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!m.active || !m.onTestSound);
+        if (ImGui::Button("Test", ImVec2(testW, 0)) && m.onTestSound)
+          m.onTestSound(d.test);
+        ImGui::EndDisabled();
+        Tooltip(m.active ? "Plays a few seconds of it as you would hear it "
+                           "now, at this volume."
+                         : "Load a supported aircraft to test the sound.");
+      }
       break;
     case SettingType::String: {
       char buf[512];
@@ -139,15 +154,14 @@ void announcementList(UiModel& m, Settings& s) {
   ImGui::EndTable();
 }
 
-// The aircraft page goes by the loaded aircraft's name.
 const char* pageName(const UiModel& m, SettingPage page) {
   if (page == SettingPage::Aircraft && !m.aircraftName.empty())
     return m.aircraftName.c_str();
   return settingPageName(page);
 }
 
-// A setting of one aircraft shows while that aircraft is loaded; while
-// dormant, every aircraft's settings show.
+// Show shared settings, settings for the active aircraft, or all aircraft
+// settings while dormant.
 bool shown(const UiModel& m, const SettingDef& d, SettingPage page) {
   if (d.hidden || d.page != page) return false;
   return !*d.group || m.aircraftGroup.empty() || m.aircraftGroup == d.group;
@@ -217,6 +231,8 @@ void drawSettings(UiModel& m, UiState& st) {
   ImGui::PushStyleColor(ImGuiCol_ChildBg, pal().panel);
   ImGui::BeginChild("##side", ImVec2(em * 10.0f, -footer),
                     ImGuiChildFlags_AlwaysUseWindowPadding);
+  // Pop ChildBg immediately: BeginChild has consumed it and nested items must
+  // not inherit the sidebar background.
   ImGui::PopStyleColor();
   sidebar(m, st);
   ImGui::EndChild();
@@ -225,7 +241,7 @@ void drawSettings(UiModel& m, UiState& st) {
   ImGui::BeginChild("##page", ImVec2(0, -footer));
   const SettingPage page = static_cast<SettingPage>(st.settingsPage);
   Heading(pageName(m, page));
-  // While dormant the aircraft page lists every aircraft under its name.
+  // While dormant, split the Aircraft page into one titled table per module.
   const bool grouped = page == SettingPage::Aircraft && m.aircraftGroup.empty();
   const char* group = "";
   bool open = false;
@@ -240,7 +256,7 @@ void drawSettings(UiModel& m, UiState& st) {
       open = beginRows(id);
       if (!open) break;
     }
-    if (settingRow(d)) settingsChanged(m);
+    if (settingRow(d, m)) settingsChanged(m);
   }
   if (open) ImGui::EndTable();
   if (page == SettingPage::Announcements) {

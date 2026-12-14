@@ -1,6 +1,5 @@
-// The SimBrief flight plan without X-Plane: parsing, the origin check, the
-// tracker through the flight and the boarding schedule (VP_SPEC § 4.1a,
-// § 4.2a).
+// SimBrief OFP parsing, origin/en-route tracking, and boarding plan creation
+// (docs/VP_SPEC.md § 4.1a, § 4.2a).
 #include <doctest/doctest.h>
 
 #include "core/settings.h"
@@ -13,7 +12,7 @@ namespace {
 OfpText dlh400() {
   OfpText t;
   t.seqno = 3;
-  t.estOut = "1793452500";  // 2026-10-31 13:15z
+  t.estOut = "1793452500";  // 2026-10-31 13:15Z
   t.icaoAirline = "DLH";
   t.flightNumber = "400";
   t.origin = "eddm";
@@ -21,13 +20,6 @@ OfpText dlh400() {
   t.paxCount = "150";
   t.maxPassengers = "180";
   t.aircraftIcao = "A20N";
-  return t;
-}
-
-// an aircraft type with only its boarding lead set
-AircraftType withLead(float minMin, float maxMin, int seats) {
-  AircraftType t;
-  t.lead = {minMin, maxMin, seats};
   return t;
 }
 
@@ -61,6 +53,30 @@ TEST_CASE("simbrief: OFP parsing") {
   CHECK(p->pax == -1);
   CHECK(p->seats == -1);
   CHECK(p->callsign.empty());
+  CHECK(p->rampFuelKg == -1);  // Sentinel (-1) when OFP omits fuel/freight.
+  CHECK(p->freightKg == -1);
+}
+
+TEST_CASE("simbrief: ramp fuel and freight, in kg or lbs (1.0.0-rc.5)") {
+  OfpText t = dlh400();
+  t.fuelPlanRamp = "6551";
+  t.freight = "1250.5";
+  t.units = "kgs";
+  auto o = parseOfp(t);
+  REQUIRE(o);
+  CHECK(o->rampFuelKg == doctest::Approx(6551));
+  CHECK(o->freightKg == doctest::Approx(1250.5));
+  t.units = "lbs";
+  t.fuelPlanRamp = "14443";
+  o = parseOfp(t);
+  REQUIRE(o);
+  CHECK(o->rampFuelKg == doctest::Approx(14443 * 0.45359237));
+  t.fuelPlanRamp = "-5";
+  t.freight = "1.2.3";
+  o = parseOfp(t);
+  REQUIRE(o);
+  CHECK(o->rampFuelKg == -1);
+  CHECK(o->freightKg == -1);
 }
 
 TEST_CASE("simbrief: time of day, wrapped around midnight") {
@@ -68,38 +84,21 @@ TEST_CASE("simbrief: time of day, wrapped around midnight") {
   CHECK(secondOfDay(-60) == doctest::Approx(86340));
   CHECK(secondsUntil(13 * 3600, 12 * 3600) == doctest::Approx(3600));
   CHECK(secondsUntil(12 * 3600, 13 * 3600) == doctest::Approx(-3600));
-  CHECK(secondsUntil(300, 86100) ==
-        doctest::Approx(600));  // 00:05 is 10 min after 23:55
+  CHECK(
+      secondsUntil(300, 86100) ==
+      doctest::Approx(600));  // 00:05Z is 10 min after 23:55Z across midnight.
   CHECK(secondsUntil(86100, 300) == doctest::Approx(-600));
   CHECK(zuluLabel(13 * 3600 + 15 * 60) == "13:15Z");
   CHECK(zuluLabel(-60) == "23:59Z");
 }
 
-TEST_CASE("simbrief: lead time by type and load (D-19)") {
-  const AircraftType a319 = withLead(30, 34, 144);
-  const AircraftType a320 = withLead(30, 37, 180);
-  const AircraftType a321 = withLead(34, 40, 220);
-  CHECK(boardingLead(a320, 0, -1, 0) == doctest::Approx(30 * 60));
-  CHECK(boardingLead(a320, 180, -1, 0) == doctest::Approx(37 * 60));
-  CHECK(boardingLead(a320, 150, 180, 0) ==
-        doctest::Approx((30 + 7 * 150.0 / 180) * 60));
-  CHECK(boardingLead(a321, 110, -1, 0) ==
-        doctest::Approx(37 * 60));  // half of 220
-  CHECK(boardingLead(a319, 500, -1, 0) ==
-        doctest::Approx(34 * 60));  // clamped to 1
-  CHECK(boardingLead(a319, 0, -1, -60) == doctest::Approx(29 * 60));
-  CHECK(boardingLead(a320, 0, -1, -1e6) == 0);
-  // a range given the wrong way round is swapped
-  CHECK(leadRange(withLead(50, 40, 220)).minS == doctest::Approx(40 * 60));
-}
-
 TEST_CASE("simbrief: OFP check and boarding plan") {
   Settings set;
   const Ofp o = *parseOfp(dlh400());
-  // eddm ref point aircraft at a gate 1.5 nm out
+  // EDDM reference point vs. aircraft at a gate ~1.5 NM away.
   CHECK(checkOfp(o, true, 48.3538, 11.7861, 48.3530, 11.7480, set).empty());
-  const std::string far =
-      checkOfp(o, true, 48.3538, 11.7861, 50.0333, 8.5706, set);  // at eddf
+  const std::string far = checkOfp(o, true, 48.3538, 11.7861, 50.0333, 8.5706,
+                                   set);  // Aircraft at EDDF.
   CHECK(far.find("NM away") != std::string::npos);
   CHECK(checkOfp(o, false, 0, 0, 48.35, 11.78, set).find("not in X-Plane") !=
         std::string::npos);
@@ -108,52 +107,52 @@ TEST_CASE("simbrief: OFP check and boarding plan") {
   CHECK(!checkOfp(noOrigin, true, 0, 0, 0, 0, set).empty());
   CHECK(distanceNm(0, 0, 1, 0) == doctest::Approx(60.0).epsilon(0.01));
 
-  // the passengers the aircraft reports win over the plan's
-  const BoardingPlan p = makeBoardingPlan(o, withLead(30, 37, 180), 0, 0);
+  // Aircraft-reported passenger count (2nd arg) overrides OFP pax when
+  // non-zero.
+  const BoardingPlan p = makeBoardingPlan(o, 0);
   CHECK(p.valid);
   CHECK(p.seqno == 3);
+  CHECK(p.pax == 150);
   CHECK(p.etdSec == doctest::Approx(13 * 3600 + 15 * 60));
-  CHECK(p.boardingAtSec ==
-        doctest::Approx(13 * 3600 + 15 * 60 - (30 + 7 * 150.0 / 180) * 60));
-  CHECK(p.summary.find("DLH400 EDDM-EGLL") != std::string::npos);
-  const BoardingPlan full = makeBoardingPlan(o, withLead(30, 37, 180), 180, 0);
-  CHECK(full.boardingAtSec == doctest::Approx(13 * 3600 + 15 * 60 - 37 * 60));
+  CHECK(p.summary.find("DLH400 EDDM-EGLL, ETD 13:15Z") != std::string::npos);
+  CHECK(makeBoardingPlan(o, 162).pax == 162);
 }
 
 TEST_CASE(
     "simbrief: the OFP through the flight: latched at takeoff, en route, "
     "returning, arrived (VP_SPEC 4.2a)") {
   Settings set;
-  const Ofp o = *parseOfp(dlh400());  // dlh400 eddm-egll seqno 3
+  const Ofp o = *parseOfp(dlh400());
   const OfpPlace eddm{true, 48.3538, 11.7861}, egll{true, 51.4706, -0.4619};
   OfpTracker tr;
-  // gate origin check
+  // Gate at EDDM (tookOff = false): passes origin check.
   tr.update(o, eddm, egll, 48.3530, 11.7480, true, 0, 0, false, set);
   CHECK(tr.usable());
   CHECK(!tr.latched());
   CHECK(tr.stage() == OfpTracker::Stage::AtOrigin);
-  // takeoff latched
+  // Takeoff (tookOff = true): OFP latches for the flight.
   tr.update(o, eddm, egll, 48.36, 11.70, true, 0, 0, true, set);
   CHECK(tr.latched());
   CHECK(tr.currentIsLatched());
   CHECK(!tr.usable());
-  // cruising over fra 209 nm out en route not ignored
+  // Cruising over EDDF: stays en route, not rejected as far from origin.
   tr.update(o, eddm, egll, 50.0333, 8.5706, false, 0, 0, true, set);
   CHECK(tr.stage() == OfpTracker::Stage::EnRoute);
   CHECK(tr.why().empty());
   CHECK(tr.status().find("DLH400 EDDM-EGLL: en route to EGLL, ") == 0);
-  // turning back 10 nm closer to eddm and 10 farther from egll
+  // Turning back (>10 NM closer to EDDM and >10 NM farther from EGLL).
   tr.update(o, eddm, egll, 49.6, 9.8, false, 0, 0, true, set);
   CHECK(tr.stage() == OfpTracker::Stage::Returning);
   CHECK(tr.status().find("returning to EDDM") != std::string::npos);
-  // back at eddm passes again
+  // Back at EDDM: must stay slow on the ground for 60 s before unlatching.
   tr.update(o, eddm, egll, 48.3530, 11.7480, true, 5, 1000, true, set);
-  CHECK(tr.stage() == OfpTracker::Stage::Returning);  // not yet: 60 s slow
+  CHECK(tr.stage() == OfpTracker::Stage::Returning);
   tr.update(o, eddm, egll, 48.3530, 11.7480, true, 5, 1060, true, set);
   CHECK(tr.stage() == OfpTracker::Stage::AtOrigin);
   CHECK(tr.usable());
 
-  OfpTracker t2;  // normal flight next legs ofp loaded in flight
+  OfpTracker
+      t2;  // Next leg's OFP arrives in flight and becomes usable on arrival.
   t2.update(o, eddm, egll, 48.3530, 11.7480, true, 0, 0, true, set);
   REQUIRE(t2.latched());
   t2.update(o, eddm, egll, 50.0333, 8.5706, false, 0, 0, true, set);
@@ -168,13 +167,13 @@ TEST_CASE(
   t2.update(next, egll, eddm, 51.4710, -0.4500, true, 0, 0, true, set);
   CHECK(t2.stage() == OfpTracker::Stage::Arrived);
   CHECK(t2.status().find("arrived at EGLL") != std::string::npos);
-  CHECK(t2.usable());  // next leg passes at its origin
+  CHECK(t2.usable());  // Next-leg OFP matches EGLL now that we arrived.
   t2.update(next, egll, eddm, 51.4710, -0.4500, true, 0, 0, false,
-            set);  // purser starts the next flight
+            set);  // Purser resets tookOff for the next leg.
   CHECK(!t2.latched());
   CHECK(t2.usable());
 
-  OfpTracker t3;  // same ofp after the flight the one just flown
+  OfpTracker t3;  // Same OFP after arrival is rejected as already flown.
   t3.update(o, eddm, egll, 48.3530, 11.7480, true, 0, 0, true, set);
   t3.update(o, eddm, egll, 51.4710, -0.4500, true, 0, 0, true, set);
   t3.update(o, eddm, egll, 51.4710, -0.4500, true, 0, 0, false, set);
@@ -194,7 +193,7 @@ TEST_CASE(
   tr.update(o, eddm, egll, 48.3560, 11.7200, true, 140, 110, true, set);
   CHECK(tr.stage() == OfpTracker::Stage::EnRoute);
   CHECK(!tr.usable());
-  // Rejected: stopped on the runway, then taxiing back slowly.
+  // Rejected takeoff: stopped on the runway, then taxiing slowly for 60 s.
   tr.update(o, eddm, egll, 48.3560, 11.7200, true, 0, 120, true, set);
   tr.update(o, eddm, egll, 48.3560, 11.7210, true, 15, 170, true, set);
   CHECK(tr.stage() == OfpTracker::Stage::EnRoute);
@@ -211,9 +210,10 @@ TEST_CASE(
   OfpTracker tr;
   tr.update(o, eddm, egll, 48.3530, 11.7480, true, 0, 0, true, set);
   tr.update(o, eddm, egll, 48.35, 12.30, false, 0, 0, true,
-            set);  // east first 21 nm out
+            set);  // Initial climb east (~21 NM from EDDM).
   tr.update(o, eddm, egll, 48.36, 11.75, false, 0, 0, true,
-            set);  // back over the field heading west
+            set);  // Loops back over EDDM heading west toward EGLL.
   CHECK(tr.stage() ==
-        OfpTracker::Stage::EnRoute);  // egll closer than ever not returning
+        OfpTracker::Stage::EnRoute);  // Distance to EGLL decreased, so not
+                                      // returning.
 }

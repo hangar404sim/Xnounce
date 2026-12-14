@@ -61,7 +61,6 @@ class ActionTracker {
   int readingAtAct_ = kNone;
 };
 
-/// The state in words: "idle", "acting", "done", "failed", "left to the user".
 const char* actionStateName(ActionTracker::State s);
 
 }  // namespace xn

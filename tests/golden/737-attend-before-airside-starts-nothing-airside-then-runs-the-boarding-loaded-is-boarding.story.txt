@@ -1,0 +1,49 @@
+# 737: ATTEND before Airside starts nothing; Airside then runs the boarding, loaded is BoardingComplete at once (Run3(XN))
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the EFB, or NO SMOKING (CHIME) flicked twice
+   275.50  svc    Airside Services started: Xnounce follows its boarding
+   597.50  svc    Airside Services boards the passengers (NO SMOKING switch)
+   597.50  note   boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
+   597.50  out    music on
+   597.50  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now -
+   597.50  next   BoardingWelcome in 0:39 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   637.50  out    play BoardingWelcome
+   637.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   637.50  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+   637.50  next   BoardingWelcome in 5:07 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   645.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   645.50  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now -
+   645.50  next   BoardingWelcome in 4:59 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   944.75  out    play BoardingWelcome
+   944.75  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   944.75  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+   944.75  next   BoardingWelcome in 4:23 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+   952.75  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   952.75  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now -
+   952.75  next   BoardingWelcome in 4:15 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1208.00  out    play BoardingWelcome
+  1208.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1208.00  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now BoardingWelcome
+  1208.00  next   BoardingWelcome in 3:46 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1216.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1216.00  state  Boarding | PreFlight | boarding 597.50..1000000000000.00 | attempt 1 | now -
+  1216.00  next   BoardingWelcome in 3:38 | BoardingComplete when the aircraft's turnaround service has loaded the aircraft
+  1267.50  svc    Airside Services: the aircraft is loaded
+  1267.50  note   boarding complete (the aircraft is loaded)
+  1267.50  out    music off
+  1267.50  out    play BoardingComplete
+  1267.50  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+  1267.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+  1267.50  next   ArmDoors on beacon, pushback or engine start
+  1275.50  event  BoardingComplete played: BoardingComplete @z-1/l43200
+  1275.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+  1275.50  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: cabin call: a cabin call doesn't start boarding; load the aircraft on the EFB or flick NO SMOKING (CHIME) twice
+INFO  purser: NO SMOKING (CHIME) flick: the aircraft's turnaround service leads the boarding
+INFO  purser: boarding started (the aircraft's turnaround service): complete when the aircraft is loaded
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: boarding complete (the aircraft is loaded)
+INFO  purser: BoardingComplete playing: BoardingComplete

@@ -1,10 +1,10 @@
 /// @file
-/// Where the tests find their data.
+/// Resolves repository and optional local test-data directories.
 ///
-/// Data that ships with the repository lives under `tests/`. Airline Packs and
-/// recorded flights are third-party or personal, so they stay outside the
-/// repository in a folder the developer names with the CMake variable
-/// `XN_LOCAL_DATA`. Tests that need them skip when it is not set.
+/// Repository-tracked fixtures live under `tests/`. Airline Packs and recorded
+/// flights are third-party or personal, so they stay outside the repository in
+/// a directory named by the CMake variable `XN_LOCAL_DATA`
+/// (docs/DEVELOPING.md § 2). Tests that require them skip when unset.
 #pragma once
 
 #include <filesystem>
@@ -14,7 +14,7 @@
 
 namespace xn::testing {
 
-/// Golden stories of the scripted flights (`tests/golden`).
+/// Directory for scripted-flight golden stories (`tests/golden`).
 inline std::filesystem::path goldenDir() {
   return std::filesystem::path(XN_TEST_DATA_DIR) / "golden";
 }
@@ -27,8 +27,8 @@ inline std::filesystem::path tmpDir() {
   return dir;
 }
 
-/// The folder `<XN_LOCAL_DATA>/<sub>`. Empty when no local data is configured
-/// or the folder does not exist, in which case the caller skips its test.
+/// Returns `<XN_LOCAL_DATA>/<sub>`, or an empty path when local data is
+/// unconfigured or the subdirectory does not exist (callers skip the test).
 inline std::filesystem::path localDir(const char* sub) {
   const std::string root = XN_LOCAL_DATA_DIR;
   if (root.empty()) return {};

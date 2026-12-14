@@ -1,6 +1,6 @@
 /// @file
 /// The Fenix vocabulary: announcement types, modes, legacy names, flight
-/// phases and times of day (VP_SPEC § 1.3, § 2, § 3.1).
+/// phases and times of day (docs/VP_SPEC.md § 1.3, § 2, § 3.1).
 #pragma once
 
 #include <optional>
@@ -29,6 +29,8 @@ enum class AnnType {
   DeboardingStarted,
   DeboardingComplete,
   Decompression,
+  Turbulence,        ///< Universal Announcer type (docs/VP_SPEC.md § 2, D-35).
+  DepartureDelayed,  ///< Universal Announcer type (docs/VP_SPEC.md § 2, D-35).
   Count
 };
 constexpr int kAnnTypeCount = static_cast<int>(AnnType::Count);
@@ -56,14 +58,17 @@ const char* phaseName(Phase p);
 const char* timeOfDayName(TimeOfDay t);
 
 Mode defaultMode(AnnType t);
+/// True for optional Universal Announcer types, which are never reported as
+/// missing from a pack (docs/VP_SPEC.md § 2).
+bool optionalType(AnnType t);
 
-/// The name shown in the window, in plain English. The Fenix name is the
-/// tooltip and the file name.
+/// Plain-English label for the UI (the Fenix name is used in tooltips and file
+/// names).
 const char* annTypeLabel(AnnType t);
 std::string annLabel(AnnType t, CallContext c);
 std::string annFenixLabel(AnnType t, CallContext c);
-/// Where an announcement is heard: cabin PA, interphone or music (VP_SPEC
-/// § 2).
+/// Delivery channel shown in the UI: "Cabin PA", "Interphone", or "Music"
+/// (docs/VP_SPEC.md § 2).
 const char* heardOn(AnnType t, Mode m);
 
 struct TypeName {
@@ -71,8 +76,8 @@ struct TypeName {
   CallContext context = CallContext::Any;
   bool legacy = false;
 };
-/// The type a file name starts with, without regard to case, legacy aliases
-/// included.
+/// Resolves a file's type token (case-insensitive, including legacy aliases)
+/// to its announcement type.
 std::optional<TypeName> resolveTypeName(std::string_view name);
 /// For a name other tools use that isn't a Fenix type, the Fenix type to
 /// rename the file to (`BoardingStarted` -> `BoardingWelcome`), else null.

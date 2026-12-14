@@ -1,0 +1,66 @@
+# loading estimate: without a plan the doors close when everyone is aboard; beacon, pushback, engines or slides end it sooner
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    38.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+    38.50  out    music on
+    38.50  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+    38.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    78.50  out    play BoardingWelcome
+    78.50  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+    78.50  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+    78.50  next   BoardingWelcome in 5:07 | BoardingComplete, doors close in 21:57 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+    86.50  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+    86.50  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+    86.50  next   BoardingWelcome in 4:59 | BoardingComplete, doors close in 21:49 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   385.75  out    play BoardingWelcome
+   385.75  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   385.75  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+   385.75  next   BoardingWelcome in 4:23 | BoardingComplete, doors close in 16:50 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   393.75  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   393.75  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+   393.75  next   BoardingWelcome in 4:15 | BoardingComplete, doors close in 16:42 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   649.00  out    play BoardingWelcome
+   649.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   649.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+   649.00  next   BoardingWelcome in 3:46 | BoardingComplete, doors close in 12:27 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   657.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   657.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+   657.00  next   BoardingWelcome in 3:38 | BoardingComplete, doors close in 12:19 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   876.00  out    play BoardingWelcome
+   876.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+   876.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+   876.00  next   BoardingWelcome in 2:23 | BoardingComplete, doors close in 8:40 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   884.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+   884.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+   884.00  next   BoardingWelcome in 2:15 | BoardingComplete, doors close in 8:32 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1020.00  out    play BoardingWelcome
+  1020.00  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1020.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+  1020.00  next   BoardingWelcome in 3:50 | BoardingComplete, doors close in 6:16 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1028.00  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1028.00  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+  1028.00  next   BoardingWelcome in 3:42 | BoardingComplete, doors close in 6:08 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1250.25  out    play BoardingWelcome
+  1250.25  event  BoardingWelcome playing: BoardingWelcome @z-1/l43200
+  1250.25  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now BoardingWelcome
+  1250.25  next   BoardingComplete, doors close in 2:25 | BoardingWelcome in 3:20 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1258.25  event  BoardingWelcome played: BoardingWelcome @z-1/l43200
+  1258.25  state  Boarding | PreFlight | boarding 38.50..1396.05 | attempt 1 | now -
+  1258.25  next   BoardingComplete, doors close in 2:17 | BoardingWelcome in 3:12 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1396.25  note   boarding complete (everyone is aboard)
+  1396.25  out    music off
+  1396.25  out    play BoardingComplete
+  1396.25  event  BoardingComplete playing: BoardingComplete @z-1/l43200
+  1396.25  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+  1396.25  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: BoardingWelcome playing: BoardingWelcome
+INFO  purser: boarding complete (everyone is aboard)
+INFO  purser: BoardingComplete playing: BoardingComplete

@@ -1,6 +1,6 @@
 # landing: CabinSecured in the approach window; seats on a NO SMOKING flick, not a slow one (D-24)
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
     10.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
     10.25  next   -
     20.50  state  Descent | Descent | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -

@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: xn_replay <trace.xntrace.csv> [--summary]\n");
     return 2;
   }
-  // Traces of long flights are a few megabytes.
+  // Long-haul traces can exceed readTextFile's 4 MiB default cap.
   const std::string text = xn::readTextFile(path, 256u << 20);
   const std::vector<xn::TraceRow> rows = xn::readTraceCompat(text);
   if (rows.empty()) {

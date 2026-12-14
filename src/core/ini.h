@@ -16,22 +16,25 @@ namespace xn {
 /// An ini file in memory. Sections and keys keep their file order and are
 /// matched without regard to case. Keys before the first section belong to
 /// the section named "". Lines starting with `#` or `;` are comments, and so
-/// is the rest of a value after ` #` or ` ;`.
+/// is the rest of a value after whitespace followed by `#` or `;`.
 class Ini {
  public:
   using Section = std::vector<std::pair<std::string, std::string>>;
 
-  /// Parses ini text. Lines it can't read are skipped.
+  /// Parses ini text (skipping a UTF-8 BOM and any malformed lines).
   static Ini parse(std::string_view text);
-  /// The file text: `[section]` headings and `key = value` lines.
+  /// Serializes sections and keys in file order; comments are not preserved.
   std::string serialize() const;
 
-  /// A section by name, or null.
+  /// Returns the section by name (case-insensitive), or nullptr if absent.
   const Section* section(std::string_view name) const;
-  /// A value, or null when the section or the key is missing.
+  /// Returns the value (case-insensitive), or nullptr if section or key is
+  /// missing.
   const std::string* get(std::string_view sect, std::string_view key) const;
-  /// Sets a value, adding the section and the key when they are new.
+  /// Sets a value, appending the section or key if new.
   void set(std::string_view sect, std::string_view key, std::string value);
+  /// Removes a key, returning true if it existed. Emptied sections remain.
+  bool erase(std::string_view sect, std::string_view key);
   const std::vector<std::pair<std::string, Section>>& sections() const {
     return sections_;
   }

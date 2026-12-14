@@ -33,7 +33,7 @@ std::vector<std::string> LogCapture::finish() {
   Log::get().open("");
   Log::get().setLevel(level_);
   std::ifstream in(path_);
-  // A log line is "HH:MM:SS LEVEL message"; the time is dropped.
+  // Strip the 9-char "HH:MM:SS " wall-clock prefix for deterministic diffs.
   for (std::string line; std::getline(in, line);)
     lines.push_back(line.size() > 9 ? line.substr(9) : line);
   in.close();
@@ -76,6 +76,12 @@ void StoryPlayer::chime() {
 void StoryPlayer::setMusic(bool on) {
   tell(on ? "music on" : "music off");
   music.emplace_back(*clock, on);
+  musicOn_ = on;
+}
+
+void StoryPlayer::dropMusic() {
+  tell("music lost (player reset)");
+  musicOn_ = false;
 }
 
 std::optional<Mode> StoryPlayer::peek(AnnType t, CallContext) const {
@@ -123,11 +129,8 @@ bool isCabinCall(const std::string& event) {
          event.find("/mech") == std::string::npos;
 }
 
-/// The aircraft type for a trace. `module` is the `aircraft` column of its
-/// first state row; traces from before 0.3.5 have none and were all recorded
-/// on a ToLiss. The type comes from the ICAO designator of `first`, the
-/// trace's first row. For a ToLiss trace that row is kept as it always was
-/// (an event row gives the A320), so the recorded stories don't change.
+// Pre-0.3.5 traces lack an `aircraft` column and were all recorded on ToLiss,
+// so an empty `module` falls back to ToLiss (defaulting unknown ICAO to A320).
 AircraftType typeFor(const std::string& module, const SimState& first) {
   if (module == "zibo737")
     return zibo737::makeType(zibo737::modelFrom(first.acfIcao, ""),
@@ -144,10 +147,8 @@ Result replayTrace(const std::vector<TraceRow>& rows,
                    const std::string& title) {
   Result result;
   if (rows.empty()) return result;
-  bool calls = false;
   for (const TraceRow& r : rows) {
     if (!r.isEvent) continue;
-    if (isCabinCall(r.event)) calls = true;
     const size_t sp = r.event.find(" playing");
     if (sp == std::string::npos) continue;
     const std::string type = r.event.substr(0, sp);
@@ -163,12 +164,12 @@ Result replayTrace(const std::vector<TraceRow>& rows,
   story.raw("# " + title);
   out.story = &story;
   std::string lastStatus;
-  Purser p(out, 7);
+  Purser p(out, 7);  // fixed seed for deterministic golden stories
   Settings set;
-  set.boardingStart =
-      static_cast<int>(calls ? BoardingStart::Call : BoardingStart::Doors);
-  // A trace starts with the flight plan's event rows; the first state row
-  // names the aircraft.
+  // Leading rows may be flight-plan events without an aircraft column; inspect
+  // the first state row for the module. Keep passing rows.front().state for
+  // ToLiss (falling back to A320 when row 0 is an event) so existing ToLiss
+  // golden stories do not churn.
   const auto firstState = std::find_if(
       rows.begin(), rows.end(), [](const TraceRow& r) { return !r.isEvent; });
   p.setAircraft(
@@ -204,6 +205,8 @@ Result replayTrace(const std::vector<TraceRow>& rows,
       continue;
     }
     SimState s = r.state;
+    // Seed `last` from the first state row without ticking; subsequent rows
+    // step at 4 Hz from `last` to `s.t` (+1e-6 absorbs float rounding).
     const double from = last < 0 ? s.t : last;
     for (double t = from + 0.25; t <= s.t + 1e-6; t += 0.25) {
       clock = t;

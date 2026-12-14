@@ -17,9 +17,9 @@ namespace xn {
 
 using AircraftModules = std::vector<std::unique_ptr<AircraftModule>>;
 
-/// Creates every module. A loaded aircraft is offered to them in this order
-/// and the first that recognises it takes it. `options` must outlive the
-/// modules: they read their settings from it every tick.
+/// Creates every aircraft module in recognition priority order (the first
+/// module that recognises a loaded aircraft claims it). `options` must outlive
+/// the returned modules because they read their settings every tick.
 AircraftModules makeAircraftModules(const AircraftOptions& options);
 
 /// "the ToLiss A319, A320 and A321": what the modules support, for the

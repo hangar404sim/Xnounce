@@ -1,0 +1,11 @@
+# music before boarding (D-36): off by default; on, from AC power with a door open or the turnaround service preparing, into boarding
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    15.50  note   music before boarding (AC power with a door open)
+    15.50  out    music on
+    45.50  out    music off
+    45.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+    45.50  next   ArmDoors on beacon, pushback or engine start
+--- log ---
+INFO  purser: music before boarding (AC power with a door open)
+INFO  purser: the music before boarding stops

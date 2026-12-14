@@ -1,6 +1,3 @@
-/// @file
-/// Implements `src/app/flight_plan_service.h`; the interface is documented
-/// there.
 #include "app/flight_plan_service.h"
 
 #include <algorithm>
@@ -12,7 +9,8 @@ namespace xn {
 
 namespace {
 
-/// How long a missed airport is looked up again (VP_SPEC § 4.2a).
+// Retry window (seconds) for missed airport lookups after aircraft load
+// (docs/VP_SPEC.md § 4.2a).
 constexpr double kLookupRetryS = 120;
 
 }  // namespace
@@ -27,7 +25,7 @@ void FlightPlanService::reset() {
   ofpOk_ = false;
   ofpCheck_.clear();
   tracker_.reset();
-  originSeqno_ = jitterSeqno_ = loggedSeqno_ = -1;
+  originSeqno_ = loggedSeqno_ = -1;
   lookupSince_ = -1;
   lookupPending_ = false;
   boardingPax_ = -1;
@@ -50,7 +48,7 @@ void FlightPlanService::tick(const SimState& sim, bool tookOff,
                              const std::string& flyingIcao) {
   if (source_.poll(sim.t)) readPlan(type, flyingIcao);
   check(sim, tookOff, false);
-  updateBoardingPlan(sim, type);
+  updateBoardingPlan(sim);
 }
 
 void FlightPlanService::readPlan(const AircraftType& type,
@@ -78,10 +76,10 @@ void FlightPlanService::readPlan(const AircraftType& type,
 
 void FlightPlanService::check(const SimState& sim, bool tookOff, bool force) {
   // Until takeoff the plan must start where the aircraft is. From takeoff on
-  // the tracker follows the plan that was accepted (VP_SPEC § 4.2a).
+  // the tracker follows the plan that was accepted (docs/VP_SPEC.md § 4.2a).
   if (tookOff != lastTookOff_) {
     lastTookOff_ = tookOff;
-    force = true;  // latch the plan while the aircraft is still at the origin
+    force = true;  // Latch the plan while the aircraft is still at the origin.
   }
   if (!ofp_) {
     tracker_.update(std::nullopt, {}, {}, sim.lat, sim.lon, sim.onGround,
@@ -96,7 +94,7 @@ void FlightPlanService::check(const SimState& sim, bool tookOff, bool force) {
   if (originSeqno_ != ofp_->seqno || lookupPending_) {
     // One search of the navigation data per airport and plan. Right after an
     // aircraft loads X-Plane may not answer yet, so a missed origin is looked
-    // up again on each check for a while (VP_SPEC § 4.2a).
+    // up again on each check for a while (docs/VP_SPEC.md § 4.2a).
     if (originSeqno_ != ofp_->seqno) {
       originPlace_ = destPlace_ = OfpPlace{};
       originSeqno_ = ofp_->seqno;
@@ -148,25 +146,16 @@ void FlightPlanService::check(const SimState& sim, bool tookOff, bool force) {
   ofpCheck_ = why;
 }
 
-void FlightPlanService::updateBoardingPlan(const SimState& sim,
-                                           const AircraftType& type) {
+void FlightPlanService::updateBoardingPlan(const SimState& sim) {
   BoardingPlan p;
   if (ofp_ && ofpOk_) {
-    if (jitterSeqno_ != ofp_->seqno) {
-      // Rolled once per plan (VP_SPEC § 4.1a).
-      std::uniform_real_distribution<double> d(-settings_.leadJitterS,
-                                               settings_.leadJitterS);
-      leadJitter_ = settings_.leadJitterS > 0 ? d(rng_) : 0.0;
-      jitterSeqno_ = ofp_->seqno;
-    }
     // While boarding, the plan keeps the count it had: the passengers coming
     // aboard are not the planned load.
     if (!boardingBegun_)
       boardingPax_ = -1;
     else if (boardingPax_ < 0)
       boardingPax_ = plan_.valid ? plan_.pax : sim.pax;
-    p = makeBoardingPlan(*ofp_, type, boardingBegun_ ? boardingPax_ : sim.pax,
-                         leadJitter_);
+    p = makeBoardingPlan(*ofp_, boardingBegun_ ? boardingPax_ : sim.pax);
   } else if (tracker_.latched()) {
     // The Status line has the details.
     p.summary = "the OFP is in use for this flight";
@@ -180,15 +169,9 @@ void FlightPlanService::updateBoardingPlan(const SimState& sim,
     p.summary = "OFP ignored: " + ofpCheck_;
   }
   plan_ = p;
-  // The passenger count alone doesn't make a new log line (Run1(XN) logged one
-  // per passenger); the Status tab shows the live plan.
-  std::string key = plan_.summary;
-  if (plan_.valid) {
-    const size_t at = key.find(" for ");
-    const size_t pax = key.find(" pax", at == std::string::npos ? 0 : at);
-    if (at != std::string::npos && pax != std::string::npos)
-      key.erase(at, pax + 4 - at);
-  }
+  // The summary omits the live passenger count so incremental boarding updates
+  // do not emit a log line for every passenger coming aboard.
+  const std::string& key = plan_.summary;
   planLogged_ = plan_.summary;
   if (key != planLogKey_) {
     planLogKey_ = key;

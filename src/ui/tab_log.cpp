@@ -1,7 +1,7 @@
 /// @file
-/// The Log tab (Settings > Advanced > Show log): the live inputs and the
-/// recent log, where a repeated line collapses into one row with a count.
-/// Xnounce.log keeps every line.
+/// Log tab (enabled via Settings > Advanced > Show log): live simulator
+/// inputs, interactive Aircraft check probes, and the deduplicated recent log
+/// (every line is still written uncollapsed to `Output/Xnounce.log`).
 #include <imgui.h>
 
 #include <string>
@@ -105,6 +105,7 @@ void drawLog(UiModel& m, UiState& st) {
       if (c) ImGui::PopStyleColor();
     }
     ImGui::PopFont();
+    // Keep auto-scrolling to newest entries only while pinned near the bottom.
     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f)
       ImGui::SetScrollHereY(1.0f);
   }

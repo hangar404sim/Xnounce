@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/core/selector.h`; the interface is documented there.
 #include "core/selector.h"
 
 #include <algorithm>
@@ -55,6 +53,8 @@ void evaluate(Candidate& c, const SelectContext& ctx) {
       fail("aircraft " + join(f.aircraft, "/") + " is not " +
            ctx.aircraft.label);
     else {
+      // Exact-type aircraft tag scores +0.5 over a family tag
+      // (docs/VP_SPEC.md § 3.3, D-4).
       score += specific ? 1.5f : 1.0f;
       notes.push_back("aircraft ok" + std::string(specific ? " (exact)" : ""));
     }
@@ -125,6 +125,8 @@ Selection selectExact(const Pack& pack, AnnType type, const SelectContext& ctx,
                          return c.eligible && c.file->hasVariant(v);
                        });
   };
+  // Variant fallback: session variant -> variant 0 -> random eligible variant
+  // (docs/VP_SPEC.md § 3.4, D-27).
   int pool = ctx.variant;
   if (!poolHas(pool)) {
     if (pool != 0 && poolHas(0)) {
@@ -165,7 +167,7 @@ Selection selectExact(const Pack& pack, AnnType type, const SelectContext& ctx,
     if (c.score > best - 1e-4f) top.push_back(&c);
   }
   if (top.empty()) return sel;
-  // At random, but not the file played last when there is a choice.
+  // Break ties randomly, avoiding the file played last when alternatives exist.
   if (top.size() > 1 && !lastPath.empty()) {
     top.erase(std::remove_if(top.begin(), top.end(),
                              [&](const Candidate* c) {
@@ -203,6 +205,8 @@ std::vector<TimeOfDay> nearestTimesOfDay(TimeOfDay now, double localHour) {
     bool coming;
   };
   std::vector<Ranked> r;
+  // Circular clock distance on a 24 h cycle; ties prefer the upcoming period
+  // (docs/VP_SPEC.md § 3.3, D-28).
   for (const Span& s : spans) {
     if (s.t == now) continue;
     const double ahead = std::fmod(s.from - h + 48.0, 24.0);

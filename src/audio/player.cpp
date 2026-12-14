@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/audio/player.h`; the interface is documented there.
 #include "audio/player.h"
 
 #include <XPLMSound.h>
@@ -16,18 +14,19 @@ namespace xn {
 
 namespace {
 
-// A buffer stays alive until X-Plane's completion callback for its channel,
-// which can come from inside XPLMStopAudio. They are parked by slot and
-// generation.
+// XPLMPlayPCMOnBus reads directly from the caller's PCM memory until its
+// completion callback fires (which can occur synchronously inside XPLMStopAudio
+// or on a failed start). Buffers stay parked here keyed by (slot, twin, gen)
+// so they always outlive FMOD's reads (docs/ARCHITECTURE.md § 4, rule 6).
 std::map<uint64_t, std::shared_ptr<PcmBuffer>>& parked() {
   static std::map<uint64_t, std::shared_ptr<PcmBuffer>> p;
   return p;
 }
 
-Player* gPlayer = nullptr;  // for the C callback
+Player* gPlayer = nullptr;  // Active instance for X-Plane's C callback.
 
-/// How long a stopped channel stays silent before it is stopped: at least a
-/// frame, so FMOD has ramped its volume down.
+// Delay (s) between setting volume to 0 and calling XPLMStopAudio so FMOD
+// ramps to silence over at least one mixer block without clicking.
 constexpr float kFadeOutS = 0.03f;
 
 uint64_t key(int slot, unsigned gen) {
@@ -49,11 +48,12 @@ Player::Player(DecodeCache& cache) : cache_(cache) {
 }
 
 Player::~Player() {
-  stopAll();
+  stopAll("the player is closing");
   if (gPlayer == this) gPlayer = nullptr;
 }
 
-// Main thread, once per channel, also from inside XPLMStopAudio.
+// Called by X-Plane on the main thread once per channel, including
+// synchronously from inside XPLMStopAudio.
 void channelComplete(void* refcon, FMOD_RESULT) {
   guarded("audio.complete", [&] {
     const uint64_t k = reinterpret_cast<uintptr_t>(refcon);
@@ -69,18 +69,18 @@ void Player::onChannelDone(uint64_t k) {
   const int slot = id & (kTwinBit - 1);
   if (slot < 0 || slot >= kSlots) return;
   Voice& v = voices_[slot];
-  // A channel that ended while it faded needs no stop any more.
+  // Channel ended naturally before fade-out expired; no deferred stop needed.
   fading_.erase(std::remove_if(fading_.begin(), fading_.end(),
                                [&](const Fading& f) { return f.key == k; }),
                 fading_.end());
   if (id & kTwinBit) {
-    // Only the clear channel ends the sound, never the twin.
+    // Only the clear channel ends the announcement; never the muffled twin.
     if (v.twinGen == gen) v.twin = nullptr;
     return;
   }
-  if (v.gen != gen) return;  // an older channel of this slot
+  if (v.gen != gen) return;  // Ignore callback from an earlier generation.
   v.channel = nullptr;
-  if (!v.held) v.done = true;  // it finished, or X-Plane stopped it
+  if (!v.held) v.done = true;  // Finished naturally (or stopped by X-Plane).
 }
 
 void Player::setSource(const Pack* pack, const SelectContext& base,
@@ -88,8 +88,9 @@ void Player::setSource(const Pack* pack, const SelectContext& base,
   if (pack != pack_) {
     lastByType_.clear();
     lastMusic_.clear();
+    musicProblem_.clear();
     if (voices_[kMusic].active)
-      clearVoice(voices_[kMusic]);  // the new pack's music takes over
+      clearVoice(voices_[kMusic]);  // Drop previous pack's music immediately.
   }
   pack_ = pack;
   base_ = base;
@@ -136,8 +137,8 @@ float Player::twinGainFor(const Voice& v) const {
 }
 
 bool Player::wantsTwin(const Voice& v) const {
-  // Cabin sounds only, and only with a muffled copy. The interphone uses
-  // the PA slot.
+  // Only cabin PA/music get a muffled twin; interphone shares kPa but stays
+  // dry.
   return set_ && set_->muffle && set_->realisticHearing &&
          (v.kind == SoundKind::Pa || v.kind == SoundKind::Music) && v.pcm &&
          v.pcm->muffled.size() == v.pcm->frames();
@@ -163,8 +164,8 @@ bool Player::startVoice(Voice& v, double from) {
                        v.pcm->channels, 0, busFor(v), channelComplete,
                        reinterpret_cast<void*>(static_cast<uintptr_t>(k)));
   if (!ch) {
-    // On failure X-Plane still calls back with the error, and the parked
-    // buffer goes then.
+    // XPLMPlayPCMOnBus still fires channelComplete on failure, which unparks
+    // the buffer; do not erase parked()[k] here.
     logWarn("audio: X-Plane could not start %s", v.label.c_str());
     v.done = true;
     return false;
@@ -172,11 +173,11 @@ bool Player::startVoice(Voice& v, double from) {
   v.channel = ch;
   v.pos = static_cast<double>(first) / v.pcm->rate;
   v.held = false;
-  // From silence: the next update sets the level, and FMOD ramps to it, so a
-  // start or a resume mid-word doesn't click.
+  // Start silent so FMOD ramps smoothly to the target gain on the next tick,
+  // avoiding a click on start or mid-word resume.
   XPLMSetAudioVolume(ch, 0.0f);
-  // The twin starts in the same frame at the same sample, so they stay in
-  // step (docs/ARCHITECTURE.md § 2).
+  // Start the muffled twin in the same frame at the same sample offset so both
+  // channels stay phase-aligned (docs/ARCHITECTURE.md § 2).
   haltTwin(v);
   if (wantsTwin(v)) {
     ++v.twinGen;
@@ -192,7 +193,7 @@ bool Player::startVoice(Voice& v, double from) {
       v.twin = tw;
       XPLMSetAudioVolume(tw, 0.0f);
     }
-    // The twin failed: the clear voice plays alone.
+    // If the twin fails to start, continue playing the clear channel alone.
   }
   return true;
 }
@@ -213,8 +214,8 @@ void Player::stopFaded(float dt, bool now) {
       ++it;
     }
   }
-  // XPLMStopAudio may call back at once, which edits `fading_`: the list is
-  // done with before the stops.
+  // Collect channels before stopping: XPLMStopAudio can invoke channelComplete
+  // synchronously, which mutates fading_.
   for (void* ch : stop) XPLMStopAudio(static_cast<FMOD_CHANNEL*>(ch));
 }
 
@@ -223,7 +224,7 @@ void Player::haltTwin(Voice& v) {
   void* tw = v.twin;
   v.twin = nullptr;
   fadeOut(tw, key(v.slot | kTwinBit, v.twinGen));
-  ++v.twinGen;  // a late callback is stale now
+  ++v.twinGen;  // Invalidate any late callback for the old twin.
 }
 
 void Player::haltVoice(Voice& v) {
@@ -243,12 +244,16 @@ void Player::clearVoice(Voice& v) {
   v.path.clear();
   v.label.clear();
   v.pos = 0;
+  v.endAt = -1;
 }
 
-void Player::stopAll() {
+void Player::stopAll(const char* why) {
+  const bool music = musicWanted_ || voices_[kMusic].active;
   for (Voice& v : voices_) clearVoice(v);
-  musicWanted_ = false;
+  musicWanted_ = musicTest_ = false;
   stopFaded(0, true);
+  logInfo("audio: every sound stopped (%s)%s", why,
+          music ? ", the music with it" : "");
 }
 
 void Player::prefetch(AnnType type, CallContext ctx) {
@@ -258,8 +263,6 @@ void Player::prefetch(AnnType type, CallContext ctx) {
                                   lastByType_[static_cast<int>(type)]);
   if (s.file) cache_.request(s.file->path, true);
 }
-
-// PurserOutput
 
 std::optional<Mode> Player::peek(AnnType type, CallContext ctx) const {
   if (!pack_) return std::nullopt;
@@ -307,9 +310,10 @@ std::optional<std::string> Player::play(AnnType type, CallContext ctx,
   v.active = true;
   lastByType_[static_cast<int>(type)] = s.file->path;
   if ((v.pcm = cache_.get(v.path, cabinPa(v.kind), true)))
-    startVoice(v, 0);  // otherwise update() starts it after the decode
+    startVoice(v, 0);  // Cache miss: update() starts playback once decoded.
   if (voices_[kMusic].channel)
-    haltVoice(voices_[kMusic]);  // the music pauses under announcements
+    haltVoice(voices_[kMusic]);  // Pause music under announcements
+                                 // (docs/VP_SPEC.md D-8).
   return v.label;
 }
 
@@ -321,8 +325,8 @@ bool Player::playing() const {
 void Player::stop() { clearVoice(voices_[kPa]); }
 
 void Player::chime() {
-  // The aircraft sounds its own chime (VP_SPEC § 4.7): the app hands the
-  // request to its cabin actions.
+  // Aircraft plays its own chime; defer to cabin actions (docs/VP_SPEC.md
+  // § 4.7).
   if (ownChime_) {
     chimeRequested_ = true;
     return;
@@ -341,8 +345,13 @@ void Player::setChimeSound(std::shared_ptr<PcmBuffer> pcm) {
 }
 
 void Player::setMusic(bool on) {
+  if (on != musicWanted_) logInfo("audio: music %s", on ? "on" : "off");
+  if (on && musicTest_) {
+    musicTest_ = false;  // Real boarding music preempts an active test preview.
+    clearVoice(voices_[kMusic]);
+  }
   musicWanted_ = on;
-  if (!on) clearVoice(voices_[kMusic]);
+  if (!on && !musicTest_) clearVoice(voices_[kMusic]);
 }
 
 void Player::nextMusicTrack() {
@@ -352,14 +361,115 @@ void Player::nextMusicTrack() {
   Rng& r = rng_;
   const Selection s = selectSound(*pack_, AnnType::BoardingMusic,
                                   ctxFor(CallContext::Any), r, lastMusic_);
-  if (!s.file || cache_.failed(s.file->path)) return;
+  if (!s.file) {
+    logInfo("audio: music on, but %s has no boarding music",
+            pack_->name.c_str());
+    return;
+  }
+  if (cache_.failed(s.file->path)) return;
   v.path = s.file->path;
   v.label = pack_->name + "/" + s.file->relPath;
   v.active = true;
   lastMusic_ = s.file->path;
+  logInfo("audio: music: %s", v.label.c_str());
 }
 
-// Each tick.
+void Player::musicTrackEnded() {
+  Voice& m = voices_[kMusic];
+  if (pack_) {
+    const Selection s = selectSound(*pack_, AnnType::BoardingMusic,
+                                    ctxFor(CallContext::Any), rng_, lastMusic_);
+    if (s.file && s.file->path != m.path && !cache_.failed(s.file->path)) {
+      if (auto next = cache_.get(s.file->path, true, false, true)) {
+        clearVoice(m);
+        m.path = s.file->path;
+        m.label = pack_->name + "/" + s.file->relPath;
+        m.pcm = std::move(next);
+        m.active = true;
+        lastMusic_ = s.file->path;
+        logInfo("audio: music: next track %s", m.label.c_str());
+        return;
+      }
+      // Next track is now queued; replay the current buffer while it decodes.
+    }
+  }
+  haltTwin(m);
+  m.done = m.held = false;
+  m.pos = 0;
+  logInfo("audio: music: %s again", m.label.c_str());
+}
+
+bool Player::test(TestSound which) {
+  if (!set_ || !sim_) return false;
+  const Voice& pa = voices_[kPa];
+  const bool paBusy = pa.active && !pa.done;
+  auto refuse = [](const char* why) {
+    logInfo("audio: test sound refused: %s", why);
+    return false;
+  };
+  constexpr double kTestS = 8;
+  if (muted_) return refuse("Xnounce is muted");
+  if ((which == TestSound::Pa || which == TestSound::Music) &&
+      powerGain_ < 0.01f)
+    return refuse("no AC power: the cabin PA is off");
+  switch (which) {
+    case TestSound::Pa:
+    case TestSound::Interphone: {
+      if (paBusy) return refuse("an announcement plays");
+      if (!pack_) return refuse("no Airline Pack");
+      const bool ip = which == TestSound::Interphone;
+      const AnnType type =
+          ip ? AnnType::CabinSecured : AnnType::BoardingWelcome;
+      const CallContext ctx = ip ? CallContext::Takeoff : CallContext::Any;
+      Rng copy = rng_;  // Keep the flight's selection RNG sequence untouched.
+      const Selection s = selectSound(*pack_, type, ctxFor(ctx), copy, {});
+      if (!s.file || cache_.failed(s.file->path))
+        return refuse("the pack has no file for it");
+      Voice& v = voices_[kPa];
+      clearVoice(v);
+      v.kind = ip ? SoundKind::Interphone : SoundKind::Pa;
+      v.path = s.file->path;
+      v.label = pack_->name + "/" + s.file->relPath + " (test)";
+      v.active = true;
+      v.endAt = kTestS;
+      if ((v.pcm = cache_.get(v.path, !ip, true))) startVoice(v, 0);
+      if (voices_[kMusic].channel) haltVoice(voices_[kMusic]);
+      logInfo("audio: test sound: %s", v.label.c_str());
+      return true;
+    }
+    case TestSound::Music: {
+      if (musicWanted_) return refuse("the boarding music plays");
+      if (!pack_) return refuse("no Airline Pack");
+      Rng copy = rng_;
+      const Selection s = selectSound(*pack_, AnnType::BoardingMusic,
+                                      ctxFor(CallContext::Any), copy, {});
+      if (!s.file || cache_.failed(s.file->path))
+        return refuse("the pack has no boarding music");
+      Voice& m = voices_[kMusic];
+      clearVoice(m);
+      m.path = s.file->path;
+      m.label = pack_->name + "/" + s.file->relPath + " (test)";
+      m.active = true;
+      m.pos = 30;  // Skip quiet intros; update() wraps to 0 for shorter tracks.
+      m.endAt = m.pos + kTestS;
+      musicTest_ = true;
+      logInfo("audio: test sound: %s", m.label.c_str());
+      return true;
+    }
+    case TestSound::Chime: {
+      Voice& v = voices_[kChime];
+      if (v.active && !v.done) return refuse("the chime sounds");
+      clearVoice(v);
+      v.pcm = chimePcm_;
+      v.label = "cockpit call chime (test)";
+      v.active = true;
+      startVoice(v, 0);
+      logInfo("audio: test sound: %s", v.label.c_str());
+      return true;
+    }
+  }
+  return false;
+}
 
 void Player::update(float dt) {
   stopFaded(dt, false);
@@ -369,8 +479,16 @@ void Player::update(float dt) {
   const bool paBusy = pa.active && !pa.done;
 
   for (Voice& v : voices_) {
-    if (v.done && v.twin) haltTwin(v);  // the clear voice ended: the twin too
+    if (v.done && v.twin) haltTwin(v);  // Stop twin once its main voice ends.
     if (!v.active || v.done) continue;
+    // Test preview reached its limit: fade out like a pause, then clear held
+    // and mark done so it does not resume.
+    if (v.endAt >= 0 && v.pos >= v.endAt) {
+      haltVoice(v);
+      v.held = false;
+      v.done = true;
+      continue;
+    }
     if (v.channel) {
       if (!hold) v.pos += std::max(0.0f, dt);
       XPLMSetAudioVolume(static_cast<FMOD_CHANNEL*>(v.channel), gainFor(v));
@@ -380,8 +498,8 @@ void Player::update(float dt) {
       XPLMSetAudioVolume(static_cast<FMOD_CHANNEL*>(v.twin), twinGainFor(v));
   }
 
-  // Pause and replay stop the sounds and remember the position; they resume
-  // when the sim runs again (§ 4.4).
+  // Pause and replay halt active voices while preserving pos so they resume in
+  // place once the sim runs again (docs/VP_SPEC.md § 4.4).
   for (Voice& v : voices_) {
     if (!v.active || v.done) continue;
     if (hold) {
@@ -402,12 +520,20 @@ void Player::update(float dt) {
     }
   }
 
-  // The boarding music playlist, paused under announcements.
+  // Boarding music playlist: paused under announcements and chimes; replays
+  // the held buffer until the next track decodes (docs/VP_SPEC.md § 4.1).
   Voice& m = voices_[kMusic];
-  if (!musicWanted_) {
+  if (musicTest_ && (!m.active || m.done)) {
+    musicTest_ = false;
+    clearVoice(m);
+  }
+  if (!musicWanted_ && !musicTest_) {
     if (m.active) clearVoice(m);
   } else if (!hold) {
-    if (!m.active || m.done) nextMusicTrack();
+    if (!m.active)
+      nextMusicTrack();
+    else if (m.done && !musicTest_)
+      musicTrackEnded();
     if (m.active && !m.done) {
       const bool under =
           paBusy || (voices_[kChime].active && !voices_[kChime].done);
@@ -415,20 +541,30 @@ void Player::update(float dt) {
         if (m.channel) haltVoice(m);
       } else if (!m.channel) {
         if (!m.pcm) m.pcm = cache_.get(m.path, true, false, true);
-        if (m.pcm)
+        std::string err;
+        if (m.pcm) {
+          // If a test preview's 30 s start offset exceeds track length, start
+          // from 0 and shift endAt accordingly.
+          if (m.pos >= m.pcm->seconds()) {
+            if (m.endAt >= 0) m.endAt -= m.pos;
+            m.pos = 0;
+          }
           startVoice(m, m.pos);
-        else if (cache_.failed(m.path))
+        } else if (cache_.failed(m.path, &err)) {
+          logWarn("audio: music %s cannot be decoded (%s)", m.label.c_str(),
+                  err.c_str());
+          musicProblem_ = m.label + ": " + err;
           m.done = true;
+          if (!musicTest_) clearVoice(m);  // Clear so next tick tries another.
+        }
       }
     }
   }
 
-  // Finished one-shot sounds release their buffers.
+  // Release PCM buffers for completed one-shot slots (chime).
   for (Voice& v : voices_)
     if (v.active && v.done && v.slot != kPa && v.slot != kMusic) clearVoice(v);
 }
-
-// Labels for the window.
 
 Player::NowPlaying Player::nowPlaying() const {
   NowPlaying n;

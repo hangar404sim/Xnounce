@@ -1,0 +1,4 @@
+# start-by hint: before boarding, the time to start boarding for the doors to close on time (§ 4.1a)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+--- log ---

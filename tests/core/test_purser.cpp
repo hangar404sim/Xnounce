@@ -1,6 +1,5 @@
-// The purser: whole flights through the real state machine, with a pretend
-// player. Every flight's story is compared with its golden story
-// (tests/golden, docs/DEVELOPING.md § 3).
+// End-to-end purser state-machine tests using replay::StoryPlayer. Each Flight
+// compares its recorded story against tests/golden/ (docs/DEVELOPING.md § 3).
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -26,16 +25,15 @@ using namespace xn;
 
 namespace {
 
-// The scripted flights are ToLiss flights. They set the raw ToLiss values, and
-// each tick turns them into the purser's cues the way the live ToLiss module
-// does (aircraft/toliss/toliss_signals.h).
+// Scripted flights model a ToLiss aircraft: tests set raw ToLiss values and
+// each tick converts them to purser cues via
+// src/aircraft/toliss/toliss_signals.h.
 struct TolissSim : SimState {
   int ecamPhase = -1;
   int qpacPhase = -1;
   float throttleMax = toliss::kUnknownLever;
 };
 
-// The ToLiss settings at their defaults.
 const toliss::Options& tolissDefaults() {
   static const toliss::Options o;
   return o;
@@ -57,7 +55,6 @@ struct Flight {
   Purser purser{out, 42};
   double t = 0;
   bool settled = false;
-  // The flight's story, compared with its golden story when the flight ends.
   replay::Story story;
   replay::LogCapture logs;
   std::string storyName = xn::testing::nextGoldenName();
@@ -81,9 +78,9 @@ struct Flight {
     out.durations[AnnType::SafetyBriefing] = 150;
     out.durations[AnnType::BoardingMusic] = 0;
     set.chainGap = 2;
-    set.boardingStart =
-        static_cast<int>(BoardingStart::Doors);  // these board when doors open
     s.onGround = true;
+    s.noSmoking = 1;  // Signs start lit so off->on flicks are detected
+                      // (docs/VP_SPEC.md § 4.2).
     s.acPower = true;
     s.pax = 150;
     s.slidesKnown = true;
@@ -96,8 +93,8 @@ struct Flight {
   void run(double seconds, const std::function<void(TolissSim&)>& change = {}) {
     if (change) change(s);
     if (!settled) {
-      // The purser takes the start state 10 s after activation (VP_SPEC
-      // § 4.4); every flight starts after that.
+      // Purser delays initial state capture by 10 s for X-Plane settle
+      // (docs/VP_SPEC.md § 4.4); advance past that window on the first run().
       settled = true;
       seconds += 10.25;
     }
@@ -116,7 +113,6 @@ struct Flight {
       }
     }
   }
-  // Runs until `pred` holds. False when it doesn't within `maxSeconds`.
   bool runUntil(const std::function<bool()>& pred, double maxSeconds) {
     for (double e = 0; e < maxSeconds; e += 0.25) {
       if (pred()) return true;
@@ -125,6 +121,16 @@ struct Flight {
     return pred();
   }
   void phase(Phase p) { s.fmsPhase = p, s.fmsPhaseRaw = static_cast<int>(p); }
+  // One NO SMOKING flick (docs/VP_SPEC.md § 4.2).
+  void flick() {
+    run(1, [](TolissSim& x) { x.noSmoking = 0; });
+    run(1, [](TolissSim& x) { x.noSmoking = 1; });
+  }
+  // Pilot boarding trigger (docs/VP_SPEC.md § 4.1a, D-34).
+  void doubleFlick() {
+    flick();
+    flick();
+  }
   int count(const std::string& label) const {
     return static_cast<int>(
         std::count(out.played.begin(), out.played.end(), label));
@@ -141,31 +147,27 @@ struct Flight {
     return Outcome::Queued;
   }
 
-  // Segments of a normal flight.
   void boardAndDepart() {
-    run(30, [](TolissSim& x) {
-      x.doorMax = 1, x.doorFwd = 1;
-    });        // doors open at the gate
-    run(600);  // welcomes every 2-6 min
-    run(20, [](TolissSim& x) {
-      x.doorMax = 0, x.doorFwd = 0;
-    });  // auto doors close
+    run(30, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+    doubleFlick();
+    run(600);  // Long enough for multiple BoardingWelcome intervals (2-6 min).
+    run(20, [](TolissSim& x) { x.doorMax = 0, x.doorFwd = 0; });
     run(10, [](TolissSim& x) { x.beacon = true, x.seatbelt = true; });
-    run(60, [](TolissSim& x) { x.gsKt = 2; });  // push
+    run(60, [](TolissSim& x) { x.gsKt = 2; });  // Pushback (engines off).
     run(60, [](TolissSim& x) { x.enginesRunning = 2, x.gsKt = 0; });
-    s.gsKt = 15;  // taxi till the cabin calls (or, D-33, its message plays)
+    s.gsKt = 15;  // Taxi until CabinSecured calls (or plays directly under
+                  // docs/VP_SPEC.md (D-33)).
     runUntil(
         [&] {
           return purser.calling() || count("CabinSecured(takeoff)#ip") > 0;
         },
         600);
   }
-  // Takes the cabin's interphone call (CabinSecured), then hangs up.
   void answerCab() {
     run(5, [](TolissSim& x) { x.interphoneOn = true; });
     run(10, [](TolissSim& x) { x.interphoneOn = false; });
   }
-  // The line-up signal (D-23): landing lights ON.
+  // Line-up signal via landing lights ON (docs/VP_SPEC.md (D-23)).
   void lineUp() {
     run(20, [](TolissSim& x) { x.landingLights = true; });
   }
@@ -177,9 +179,7 @@ struct Flight {
     });
     phase(Phase::Climb);
     run(200, [](TolissSim& x) { x.aglFt = 8000; });
-    run(30, [](TolissSim& x) {
-      x.seatbelt = false, x.aglFt = 12000;
-    });  // signs off in the climb
+    run(30, [](TolissSim& x) { x.seatbelt = false, x.aglFt = 12000; });
     phase(Phase::Cruise);
     run(900,
         [](TolissSim& x) { x.aglFt = 36000, x.mslFt = 36000, x.vsFpm = 0; });
@@ -193,7 +193,8 @@ struct Flight {
     phase(Phase::Approach);
     run(300, [](TolissSim& x) {
       x.aglFt = 3000, x.mslFt = 3000, x.gearLeverDown = 1;
-    });  // gear down seats d24
+    });  // Gear down triggers CrewTakeSeats for landing
+         // (docs/VP_SPEC.md (D-24)).
     run(30, [](TolissSim& x) { x.aglFt = 500; });
     phase(Phase::Done);
     run(20, [](TolissSim& x) {
@@ -202,7 +203,7 @@ struct Flight {
     });
     run(150, [](TolissSim& x) {
       x.gsKt = 15, x.speedbrake = 0, x.landingLights = false;
-    });  // taxi in
+    });
     run(30, [](TolissSim& x) {
       x.gsKt = 0, x.parkBrake = true, x.enginesRunning = 0, x.beacon = false;
     });
@@ -221,7 +222,7 @@ TEST_CASE(
   f.purser.setAircraft(type);
   f.run(5);
   const int chimesBefore = f.out.chimes;
-  f.boardAndDepart();  // stops on the tick the message starts
+  f.boardAndDepart();  // Stops on the tick CabinSecured plays.
   REQUIRE(f.count("CabinSecured(takeoff)#ip") == 1);
   CHECK(!f.purser.calling());
   double queuedAt = -1;
@@ -230,7 +231,7 @@ TEST_CASE(
     if (r.type == AnnType::CabinSecured) queuedAt = r.t, detail = r.detail;
   CHECK(f.t - queuedAt == doctest::Approx(2.0).epsilon(0.15));
   CHECK(detail.find("no answer needed") != std::string::npos);
-  f.run(120);  // no retries
+  f.run(120);  // Wait past normal 30 s retry interval to verify no retries.
   CHECK(f.out.chimes - chimesBefore == 1);
   CHECK(f.count("CabinSecured(takeoff)#ip") == 1);
 }
@@ -244,9 +245,10 @@ TEST_CASE("a normal flight plays every call in order") {
   CHECK(f.count("ArmDoors") == 1);
   CHECK(f.count("PreSafetyBriefing") == 1);
   CHECK(f.count("SafetyBriefing") == 1);
-  CHECK(f.count("CrewTakeSeats(takeoff)") == 0);  // d23 waits for lineup
+  CHECK(f.count("CrewTakeSeats(takeoff)") ==
+        0);  // Waits for line-up signal (docs/VP_SPEC.md (D-23)).
   CHECK(f.out.chimes >= 1);
-  REQUIRE(f.purser.calling());  // waiting for cab
+  REQUIRE(f.purser.calling());
   f.run(5, [](TolissSim& x) { x.interphoneOn = true; });
   CHECK(f.count("CabinSecured(takeoff)#ip") == 1);
   f.run(10, [](TolissSim& x) { x.interphoneOn = false; });
@@ -254,7 +256,7 @@ TEST_CASE("a normal flight plays every call in order") {
   CHECK(f.purser.stageLabel() == "Cabin secured, waiting for line-up");
   f.lineUp();
   CHECK(f.count("CrewTakeSeats(takeoff)") == 1);
-  CHECK(f.count("CabinDim(takeoff)") == 0);  // daylight
+  CHECK(f.count("CabinDim(takeoff)") == 0);  // Daylight (sunPitchDeg = 30).
 
   f.takeoffAndClimb();
   CHECK(f.count("AfterTakeoff") == 1);
@@ -264,16 +266,18 @@ TEST_CASE("a normal flight plays every call in order") {
 
   f.descendAndLand();
   CHECK(f.count("DescentStarted") == 1);
-  CHECK(f.count("SeatbeltSignOn") == 0);  // descent announcement covers it
+  CHECK(
+      f.count("SeatbeltSignOn") ==
+      0);  // Suppressed within 3 min of DescentStarted (docs/VP_SPEC.md § 4.1).
   CHECK(f.count("CrewTakeSeats(landing)") == 1);
   CHECK(f.lastOutcome(AnnType::CabinSecured, CallContext::Landing) ==
-        Outcome::Unanswered);  // nobody pulled cab
+        Outcome::Unanswered);  // descendAndLand() never answers the call.
   CHECK(f.count("AfterLanding") == 1);
   CHECK(f.count("DisarmDoors") == 1);
   CHECK(f.count("DeboardingStarted") == 1);
   CHECK(f.count("DeboardingComplete") == 1);
 
-  // music only in boarding/deboarding
+  // Boarding music toggles on/off once for boarding and once for deboarding.
   REQUIRE(f.out.music.size() >= 4);
   CHECK(f.out.music[0].second == true);
   CHECK(f.out.music[1].second == false);
@@ -318,12 +322,13 @@ TEST_CASE(
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   f.run(20, [](TolissSim& x) {
     x.doorMax = 0, x.beacon = true, x.enginesRunning = 2, x.gsKt = 2;
-  });  // push
-  REQUIRE(
-      f.runUntil([&] { return f.count("SafetyBriefing") == 1; }, 200));  // d22
+  });
+  // Briefing starts after movement (docs/VP_SPEC.md (D-22)).
+  REQUIRE(f.runUntil([&] { return f.count("SafetyBriefing") == 1; }, 200));
   f.phase(Phase::Takeoff);
   f.run(10, [](TolissSim& x) { x.gsKt = 60; });
   CHECK(f.out.stops >= 1);
@@ -344,7 +349,8 @@ TEST_CASE("missing sounds are skipped and the chain continues") {
   f.lineUp();
   CHECK(f.count("SafetyBriefing") == 1);
   CHECK(f.count("CrewTakeSeats(takeoff)") == 1);
-  CHECK(f.out.chimes == 0);  // no cabinsecured sound no call fenix
+  CHECK(f.out.chimes ==
+        0);  // Missing CabinSecured suppresses the cockpit call altogether.
   CHECK(f.lastOutcome(AnnType::PreSafetyBriefing) == Outcome::NoSound);
 }
 
@@ -424,9 +430,7 @@ TEST_CASE("go-around drops pending landing calls without repeating them") {
   f.phase(Phase::Cruise);
   f.run(10);
   f.phase(Phase::Descent);
-  f.run(150, [](TolissSim& x) {
-    x.vsFpm = -1000, x.aglFt = 8000;
-  });  // descentstarted then the landing check
+  f.run(150, [](TolissSim& x) { x.vsFpm = -1000, x.aglFt = 8000; });
   REQUIRE(f.count("DescentStarted") == 1);
   f.phase(Phase::Approach);
   f.run(2, [](TolissSim& x) { x.aglFt = 2000; });
@@ -441,6 +445,7 @@ TEST_CASE("advance: boarding straight to BoardingComplete, then timers") {
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   REQUIRE(f.purser.stageLabel() == "Boarding");
   f.purser.advance();
@@ -448,10 +453,10 @@ TEST_CASE("advance: boarding straight to BoardingComplete, then timers") {
   CHECK(f.count("BoardingComplete") == 1);
   f.run(20, [](TolissSim& x) { x.doorMax = 0, x.beacon = true; });
   REQUIRE(f.count("ArmDoors") == 1);
-  f.purser.advance();  // presafety delay
+  f.purser.advance();  // Skips the PreSafetyBriefing delay.
   f.run(5);
   CHECK(f.count("PreSafetyBriefing") == 1);
-  f.purser.skip();  // stop it safetybriefing follows
+  f.purser.skip();
   f.run(5);
   CHECK(f.lastOutcome(AnnType::PreSafetyBriefing) == Outcome::Stopped);
   CHECK(f.count("SafetyBriefing") == 1);
@@ -462,9 +467,13 @@ TEST_CASE("no AC power: nothing plays until power is on") {
   f.s.acPower = false;
   f.run(5);
   f.run(200, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   CHECK(f.out.played.empty());
   CHECK(f.out.music.empty());
-  f.run(200, [](TolissSim& x) { x.acPower = true; });
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(10, [](TolissSim& x) { x.acPower = true; });
+  f.doubleFlick();
+  f.run(200);
   CHECK(f.count("BoardingWelcome") >= 1);
 }
 
@@ -474,25 +483,28 @@ TEST_CASE(
   Flight f;
   f.out.durations[AnnType::BoardingWelcome] = 60;
   f.run(5, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   REQUIRE(f.runUntil([&] { return f.count("BoardingWelcome") == 1; }, 120));
   f.run(5);
-  // GPU to APU: 2 s without power is a transfer; the announcement goes on.
+  // Power transfer (< 3 s, e.g. GPU to APU): announcement keeps playing
+  // (docs/VP_SPEC.md (D-13)).
   f.run(2, [](TolissSim& x) { x.acPower = false; });
   f.run(5, [](TolissSim& x) { x.acPower = true; });
   CHECK(f.lastOutcome(AnnType::BoardingWelcome) == Outcome::Playing);
   CHECK(f.out.stops == 0);
-  // Power off for good: dropped after 3 s, and it counts as played.
+  // Sustained power loss (>= 3 s): announcement is dropped and counts as
+  // played.
   f.run(4, [](TolissSim& x) { x.acPower = false; });
   CHECK(f.lastOutcome(AnnType::BoardingWelcome) == Outcome::PowerLost);
   CHECK(f.out.stops == 1);
   f.run(30, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.count("BoardingWelcome") == 1);  // not repeated at once
+  CHECK(f.count("BoardingWelcome") ==
+        1);  // Dropped announcement does not immediately replay on recovery.
 }
 
-TEST_CASE("turnaround: a second boarding after the gap") {
+TEST_CASE("turnaround: the next boarding starts on a trigger, not on its own") {
   Flight f;
   f.set.turnaround = true;
-  f.set.turnaroundGap = 120;
   f.run(5);
   f.boardAndDepart();
   f.run(5, [](TolissSim& x) { x.interphoneOn = true; });
@@ -501,64 +513,68 @@ TEST_CASE("turnaround: a second boarding after the gap") {
   f.descendAndLand();
   REQUIRE(f.count("DeboardingComplete") == 1);
   CHECK(!f.purser.packLocked());
+  CHECK(f.purser.stageLabel() == "At the gate");
   const int welcomes = f.count("BoardingWelcome");
-  f.run(400);  // doors stay open next boarding after the gap
+  f.run(400);
+  CHECK(f.count("BoardingWelcome") == welcomes);
+  f.doubleFlick();
+  f.run(60);
   CHECK(f.count("BoardingWelcome") > welcomes);
 }
 
-// cabin call buttons 4.3a
+// Boarding start triggers (docs/VP_SPEC.md § 4.1a, D-18, D-34).
 
 TEST_CASE(
-    "call mode: open doors alone don't start boarding; a cabin call does") {
+    "boarding starts on NO SMOKING flicked twice, never on an open door or a "
+    "cabin call (D-18, D-34)") {
   Flight f;
-  f.set.boardingStart = static_cast<int>(BoardingStart::Call);
   f.run(5);
   f.run(180, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
   CHECK(f.out.played.empty());
   CHECK(f.out.music.empty());
-  CHECK(f.purser.nextLabel().find("cabin call") != std::string::npos);
+  CHECK(f.purser.nextLabel().find("NO SMOKING flicked twice") !=
+        std::string::npos);
   f.purser.cabinCall();
+  f.run(30);
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.doubleFlick();
+  CHECK(f.purser.stageLabel() == "Boarding");
   f.run(60);
   CHECK(f.count("BoardingWelcome") == 1);
   REQUIRE(!f.out.music.empty());
   CHECK(f.out.music.back().second);
-  f.run(20, [](TolissSim& x) { x.doorMax = 0, x.doorFwd = 0; });
-  CHECK(f.count("BoardingComplete") ==
-        0);  // d1 closing doors dont end boarding
-  CHECK(f.purser.stageLabel() == "Boarding");
-  CHECK(f.runUntil([&] { return f.count("BoardingComplete") == 1; },
-                   1800));  // modeled time
 }
 
-TEST_CASE("call mode: a call with the doors shut boards until the beacon") {
+TEST_CASE(
+    "double flick: one flick, two too far apart, a slow one or no AC power "
+    "start nothing") {
   Flight f;
-  f.set.boardingStart = static_cast<int>(BoardingStart::Call);
   f.run(5);
-  f.purser.cabinCall();
-  f.run(300);
-  CHECK(f.count("BoardingWelcome") >= 1);
-  CHECK(f.count("BoardingComplete") ==
-        0);  // doors never opened so them being shut doesnt end it either
-  f.run(20, [](TolissSim& x) { x.beacon = true; });
-  CHECK(f.count("BoardingComplete") == 1);
-  CHECK(f.count("ArmDoors") == 1);
-}
-
-TEST_CASE("call mode: no AC power, the call is ignored") {
-  Flight f;
-  f.set.boardingStart = static_cast<int>(BoardingStart::Call);
-  f.s.acPower = false;
-  f.run(5);
-  f.purser.cabinCall();
-  f.run(1);  // handled this tick still no power
-  f.run(120, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.out.played.empty());
+  f.flick();
+  f.run(30);
+  f.flick();  // Beyond the 20 s double-flick window.
   CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(30);
+  f.run(15, [](TolissSim& x) {
+    x.noSmoking = 0;
+  });  // Exceeds the 10 s max flick duration.
+  f.run(1, [](TolissSim& x) { x.noSmoking = 1; });
+  f.flick();
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(30);
+
+  Flight g;
+  g.s.acPower = false;
+  g.run(5);
+  g.doubleFlick();
+  g.run(10, [](TolissSim& x) { x.acPower = true; });
+  CHECK(g.purser.stageLabel() == "At the gate");
+  g.doubleFlick();
+  CHECK(g.purser.stageLabel() == "Boarding");
 }
 
-TEST_CASE("call mode: Advance starts boarding") {
+TEST_CASE("Advance starts boarding at the gate") {
   Flight f;
-  f.set.boardingStart = static_cast<int>(BoardingStart::Call);
   f.run(5);
   f.purser.advance();
   f.run(60);
@@ -566,8 +582,466 @@ TEST_CASE("call mode: Advance starts boarding") {
 }
 
 TEST_CASE(
-    "a cabin call during the safety briefing makes the cabin check quick "
-    "(Fenix expedite)") {
+    "payload: a change at the gate starts boarding; the load the aircraft "
+    "restores when it loads doesn't (D-34)") {
+  Flight f;
+  f.s.payload = 0;
+  f.run(5);
+  f.run(10, [](TolissSim& x) {
+    x.payload = 12000;
+  });  // Restored state during the 30 s settle window.
+  f.run(60);
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(5, [](TolissSim& x) { x.payload = 12000.3f; });  // Below deadband.
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.run(5, [](TolissSim& x) { x.payload = 15000; });  // Pilot payload entry.
+  CHECK(f.purser.stageLabel() == "Boarding");
+  f.run(60);
+  CHECK(f.count("BoardingWelcome") == 1);
+}
+
+// Aircraft turnaround service integration (docs/VP_SPEC.md § 4.1c, D-29).
+
+TEST_CASE(
+    "turnaround service: a boarding started by a double flick switches to "
+    "following it; loaded is BoardingComplete at once (Run3(XN))") {
+  Flight f;
+  f.run(5);
+  f.run(30, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  f.run(300);
+  f.run(120, [](TolissSim& x) {
+    x.svc.running = true, x.svc.preparing = true, x.svc.state = 1;
+  });
+  f.run(5, [](TolissSim& x) {
+    x.svc.preparing = false, x.svc.boardingStarted = true, x.svc.state = 3;
+  });
+  CHECK(f.purser.boardingEndsAt() >
+        1e11);  // kNever sentinel: estimate dropped once service leads.
+  f.purser.cabinCall();  // Single cabin call is ignored while service leads.
+  f.run(1500);           // Exceeds old loading estimate; service ends boarding.
+  CHECK(f.count("BoardingComplete") == 0);
+  REQUIRE(!f.out.music.empty());
+  CHECK(f.out.music.back().second);
+  f.run(15, [](TolissSim& x) { x.svc.boardingComplete = true; });
+  CHECK(f.count("BoardingComplete") == 1);
+
+  Flight g;  // Service already preparing: double flick is ignored.
+  g.run(5);
+  g.run(10, [](TolissSim& x) {
+    x.svc.running = true, x.svc.preparing = true, x.svc.state = 1;
+  });
+  g.doubleFlick();
+  CHECK(g.purser.stageLabel() == "At the gate");
+  g.run(5, [](TolissSim& x) {
+    x.svc.preparing = false, x.svc.boardingStarted = true, x.svc.state = 3;
+  });
+  CHECK(g.purser.stageLabel() == "Boarding");
+  g.run(60);
+  for (int k = 0; k < 3; ++k) {  // Three calls within 5 s override the service.
+    g.purser.cabinCall();
+    g.run(1);
+  }
+  g.run(15);
+  CHECK(g.count("BoardingComplete") == 1);
+}
+
+// Loading estimate, waiting, and departure delay (docs/VP_SPEC.md § 4.1b,
+// D-19, D-21, D-35).
+
+namespace {
+
+double hms(int h, int m, int s = 0) { return h * 3600.0 + m * 60.0 + s; }
+
+BoardingPlan etdPlan(double etdSec, int seqno = 1, int pax = 0) {
+  BoardingPlan p;
+  p.valid = true;
+  p.seqno = seqno;
+  p.etdSec = secondOfDay(etdSec);
+  p.pax = pax;
+  p.summary = "test plan";
+  return p;
+}
+
+}  // namespace
+
+TEST_CASE("loading estimate: the longest of passengers, fuel and cargo") {
+  Settings set;
+  const LoadingEstimate pax = estimateLoading(150, 1.0, 1.0, 0, 0, set);
+  CHECK(pax.pax == doctest::Approx(1200));  // 300 s base + 6 s/pax * 150.
+  CHECK(pax.total == doctest::Approx(1200));
+  const LoadingEstimate fuel = estimateLoading(150, 1.0, 1.0, 25000, 0, set);
+  CHECK(fuel.refuel == doctest::Approx(2500));  // 25,000 kg at 10 kg/s.
+  CHECK(fuel.total == doctest::Approx(2500));
+  const LoadingEstimate cargo = estimateLoading(150, 1.0, 1.0, 0, 6000, set);
+  CHECK(cargo.cargo == doctest::Approx(2400));  // 6,000 kg at 2.5 kg/s.
+  CHECK(cargo.total == doctest::Approx(2400));
+  CHECK(estimateLoading(0, 0.5, 1.0, 0, 0, set).total ==
+        doctest::Approx(300));  // Clamped to 300 s minimum.
+}
+
+TEST_CASE(
+    "payload watch: armed after 30 s steady at the gate, fires once per "
+    "change") {
+  PayloadWatch w;
+  CHECK(!w.update(0, 100, true));
+  CHECK(!w.update(10, 200, true));  // Still settling (< 30 s steady).
+  CHECK(w.baseline() < 0);
+  CHECK(!w.update(39, 200, true));
+  CHECK(!w.update(41, 200, true));  // Steady 31 s (>= 30 s): armed.
+  CHECK(w.baseline() == doctest::Approx(200));
+  CHECK(!w.update(42, 200.2f, true));  // Below 0.5 noise deadband.
+  CHECK(w.update(43, 210, true));
+  CHECK(!w.update(44, 220, true));   // Firing disarms until steady again.
+  CHECK(!w.update(50, 220, false));  // Ineligible: tracks without arming.
+  CHECK(!w.update(90, 300, false));
+  CHECK(!w.update(91, 300, true));
+  CHECK(!w.update(120, 300, true));
+  CHECK(w.update(125, 0, true));    // Re-armed at t=120 (steady since t=90).
+  CHECK(!w.update(126, -1, true));  // Negative payload means unknown.
+}
+
+TEST_CASE(
+    "loading estimate: without a plan the doors close when everyone is "
+    "aboard; beacon, pushback, engines or slides end it sooner") {
+  // 150 pax on A321 (typeFactor 1.25): (300 + 6 * 150) * 1.25 = 1500 s +/- 15%
+  // -> [1275, 1725] s.
+  Flight f;
+  f.run(5);
+  f.run(20, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  const double len = f.purser.boardingEndsAt() - f.t;
+  CHECK(len > 1275 - 10);
+  CHECK(len < 1725);
+  CHECK(f.purser.nextLabel().find("BoardingWelcome") != std::string::npos);
+  bool listed = false;
+  for (const std::string& p : f.purser.pendingLabels())
+    listed = listed || p.rfind("BoardingComplete, doors close in ", 0) == 0;
+  CHECK(listed);
+  const double end = f.purser.boardingEndsAt();
+  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 1800));
+  CHECK(f.t == doctest::Approx(end).epsilon(0.002));
+
+  const std::function<void(TolissSim&)> enders[] = {
+      [](TolissSim& x) { x.beacon = true; },
+      [](TolissSim& x) { x.gsKt = 2; },
+      [](TolissSim& x) { x.enginesRunning = 1; },
+      [](TolissSim& x) { x.slidesArmed = true; },
+  };
+  for (const auto& end : enders) {
+    Flight g;
+    g.run(5);
+    g.run(60, [](TolissSim& x) { x.doorMax = 1; });
+    g.doubleFlick();
+    REQUIRE(g.purser.stageLabel() == "Boarding");
+    g.run(20, end);
+    CHECK(g.count("BoardingComplete") == 1);
+    CHECK(g.indexOf("BoardingComplete") < g.indexOf("ArmDoors"));
+  }
+}
+
+TEST_CASE(
+    "loading estimate: loaded early, the cabin waits with the music until the "
+    "ETD - 10 min; a cabin call then closes the doors (D-19, D-21)") {
+  Flight f;
+  f.s.zuluSec = hms(12, 0);
+  f.purser.setBoardingPlan(etdPlan(hms(13, 0)));
+  f.run(5);
+  f.run(20, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  const double loaded =
+      f.purser.boardingStartedAt() + f.purser.loadingEstimate().total;
+  const double close = f.t + (hms(12, 50) - f.s.zuluSec);
+  CHECK(f.purser.boardingEndsAt() == doctest::Approx(close).epsilon(0.0005));
+  REQUIRE(f.runUntil(
+      [&] { return f.purser.stageLabel().rfind("Everyone aboard", 0) == 0; },
+      2000));
+  CHECK(f.t == doctest::Approx(loaded).epsilon(0.002));
+  CHECK(f.purser.stageLabel() == "Everyone aboard, doors close 12:50Z");
+  const int welcomes = f.count("BoardingWelcome");
+  f.run(600);
+  CHECK(f.count("BoardingWelcome") ==
+        welcomes);  // Welcomes pause while waiting (docs/VP_SPEC.md § 4.1b).
+  REQUIRE(!f.out.music.empty());
+  CHECK(f.out.music.back().second);
+  CHECK(f.count("BoardingComplete") == 0);
+  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 1500));
+  CHECK(f.s.zuluSec == doctest::Approx(hms(12, 50)).epsilon(0.0002));
+
+  Flight g;  // Cabin call while waiting closes doors immediately.
+  g.s.zuluSec = hms(12, 0);
+  g.purser.setBoardingPlan(etdPlan(hms(13, 0)));
+  g.run(5);
+  g.doubleFlick();
+  REQUIRE(g.runUntil(
+      [&] { return g.purser.boardingStage() == BoardingStage::Waiting; },
+      2000));
+  g.purser.cabinCall();
+  g.run(10);
+  CHECK(g.count("BoardingComplete") == 1);
+  CHECK(g.s.zuluSec < hms(12, 45));
+}
+
+TEST_CASE(
+    "loading estimate: loaded late, boarding is delayed; DepartureDelayed "
+    "once at the ETD + 10 min, when the pack has it (D-19, D-35)") {
+  Flight f;
+  f.s.zuluSec = hms(12, 0);
+  f.purser.setBoardingPlan(etdPlan(hms(12, 5)));
+  f.run(5);
+  f.doubleFlick();
+  REQUIRE(f.purser.stageLabel().rfind("Boarding, delayed ", 0) == 0);
+  CHECK(f.purser.boardingDelay() > 20 * 60);
+  // Delayed past ETD - 10 min: doors close when loading finishes.
+  CHECK(f.purser.boardingEndsAt() ==
+        doctest::Approx(f.purser.boardingStartedAt() +
+                        f.purser.loadingEstimate().total));
+  REQUIRE(f.runUntil([&] { return f.count("DepartureDelayed") == 1; }, 1300));
+  CHECK(f.s.zuluSec == doctest::Approx(hms(12, 15)).epsilon(0.0002));
+  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 1500));
+  CHECK(f.count("DepartureDelayed") == 1);
+
+  Flight g;  // Pack lacks DepartureDelayed: only a note; Status stays delayed.
+  g.out.missing = {AnnType::DepartureDelayed};
+  g.s.zuluSec = hms(12, 0);
+  g.purser.setBoardingPlan(etdPlan(hms(12, 5)));
+  g.run(5);
+  g.doubleFlick();
+  REQUIRE(g.runUntil([&] { return g.s.zuluSec > hms(12, 16); }, 1300));
+  CHECK(g.count("DepartureDelayed") == 0);
+  CHECK(g.purser.stageLabel().rfind("Boarding, delayed ", 0) == 0);
+}
+
+TEST_CASE("loading estimate: refuelling or cargo can take longest") {
+  Flight f;
+  f.s.zuluSec = hms(12, 0);
+  BoardingPlan p = etdPlan(hms(13, 30));
+  p.rampFuelKg = 30000;
+  f.purser.setBoardingPlan(p);
+  f.s.fuelKg = 5000;
+  f.run(5);
+  f.doubleFlick();
+  CHECK(f.purser.loadingEstimate().refuel == doctest::Approx(2500));
+  CHECK(f.purser.loadingEstimate().total == doctest::Approx(2500));
+
+  Flight g;
+  g.s.cargoKg = 6000;
+  g.run(5);
+  g.doubleFlick();
+  CHECK(g.purser.loadingEstimate().cargo == doctest::Approx(2400));
+  CHECK(g.purser.loadingEstimate().total == doctest::Approx(2400));
+}
+
+TEST_CASE(
+    "start-by hint: before boarding, the time to start boarding for the doors "
+    "to close on time (§ 4.1a)") {
+  Flight f;
+  f.s.zuluSec = hms(12, 0);
+  f.purser.setBoardingPlan(etdPlan(hms(13, 0), 1, 150));
+  f.run(5);
+  const double factor = tolissType(toliss::Family::A321, true).typeFactor;
+  const double by = f.purser.startBySec(f.set);
+  // ETD - 10 min margin - (5 min prep + 20 min estimate for 150 pax) * factor.
+  CHECK(by == doctest::Approx(hms(13, 0) - 600 - 300 * factor - 1200 * factor));
+  CHECK(f.purser.nextLabel().find("Start boarding by " + zuluLabel(by)) == 0);
+  f.doubleFlick();
+  CHECK(f.purser.startBySec(f.set) < 0);
+
+  Flight g;  // No SimBrief plan: no start-by hint.
+  g.run(5);
+  CHECK(g.purser.startBySec(g.set) < 0);
+  CHECK(g.purser.nextLabel().rfind("Boarding starts on a payload change", 0) ==
+        0);
+}
+
+TEST_CASE(
+    "clock check: an ETD over 180 min from the X-Plane clock isn't used; "
+    "setting the clock uses it again") {
+  Flight f;
+  f.s.zuluSec = hms(14, 0);
+  f.purser.setBoardingPlan(etdPlan(hms(22, 0)));
+  f.run(5);
+  CHECK(f.purser.boardingNote().find("8:00 h away") != std::string::npos);
+  CHECK(f.purser.startBySec(f.set) < 0);
+  f.doubleFlick();
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  const double len = f.purser.boardingEndsAt() - f.t;
+  CHECK(len > 1275 - 10);  // Ignores mismatched ETD; uses loading estimate
+                           // (1500 s +/- 15%).
+  CHECK(len < 1725);
+  CHECK(f.purser.boardingNote().find("X-Plane clock") != std::string::npos);
+
+  Flight g;
+  g.s.zuluSec = hms(14, 0);
+  g.purser.setBoardingPlan(etdPlan(hms(22, 0)));
+  g.run(10);
+  REQUIRE(!g.purser.boardingNote().empty());
+  g.s.zuluSec = hms(21, 0);
+  g.run(5);
+  CHECK(g.purser.boardingNote().empty());
+  CHECK(g.purser.startBySec(g.set) >= 0);
+}
+
+TEST_CASE("boarding music survives a power transfer, not a power loss") {
+  // Power loss < 3 s is treated as a transfer (cut-out silences audio without
+  // stopping the playlist); >= 3 s stops music until power returns
+  // (docs/VP_SPEC.md (D-31)).
+  Flight f;
+  f.run(5);
+  f.run(30, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
+  f.run(60);
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  REQUIRE(!f.out.music.empty());
+  REQUIRE(f.out.music.back().second);
+  const size_t changes = f.out.music.size();
+  f.run(2, [](TolissSim& x) { x.acPower = false; });
+  f.run(10, [](TolissSim& x) { x.acPower = true; });
+  CHECK(f.out.music.size() == changes);
+  f.run(5, [](TolissSim& x) { x.acPower = false; });
+  REQUIRE(f.out.music.size() == changes + 1);
+  CHECK(!f.out.music.back().second);
+  f.run(2, [](TolissSim& x) { x.acPower = true; });
+  CHECK(f.out.music.back().second);
+}
+
+TEST_CASE(
+    "music: the player losing the music gets it back on the next tick "
+    "(Run3(XN))") {
+  Flight f;
+  f.run(5);
+  f.doubleFlick();
+  f.run(30);
+  REQUIRE(f.out.musicOn());
+  f.out.dropMusic();
+  f.run(0.25);
+  CHECK(f.out.musicOn());
+  CHECK(f.out.music.back().second);
+}
+
+TEST_CASE(
+    "music before boarding (D-36): off by default; on, from AC power with a "
+    "door open or the turnaround service preparing, into boarding") {
+  Flight f;
+  f.run(5);
+  f.run(60, [](TolissSim& x) { x.doorMax = 1; });
+  CHECK(f.out.music.empty());
+
+  Flight g;
+  g.set.preboardMusic = true;
+  g.s.acPower = false;
+  g.run(5);
+  g.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  CHECK(g.out.music.empty());
+  g.run(10, [](TolissSim& x) { x.acPower = true; });
+  REQUIRE(g.out.music.size() == 1);
+  CHECK(g.out.music.back().second);
+  g.doubleFlick();
+  g.run(60);
+  CHECK(g.out.music.size() ==
+        1);  // Boarding continues the existing music stream without restarting.
+  CHECK(g.count("BoardingWelcome") == 1);
+
+  Flight h;  // Departure (beacon on) stops pre-boarding music.
+  h.set.preboardMusic = true;
+  h.run(5);
+  h.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  REQUIRE(h.out.musicOn());
+  h.run(10, [](TolissSim& x) { x.beacon = true; });
+  CHECK(!h.out.musicOn());
+
+  Flight
+      k;  // Turnaround service preparation starts music even with doors shut.
+  k.set.preboardMusic = true;
+  k.run(5);
+  CHECK(!k.out.musicOn());
+  k.run(10, [](TolissSim& x) {
+    x.svc.running = true, x.svc.preparing = true, x.svc.state = 1;
+  });
+  CHECK(k.out.musicOn());
+}
+
+TEST_CASE(
+    "Run1: ToLiss AUTO closing L1 mid-boarding, then AUTO -> OPEN, doesn't end "
+    "boarding") {
+  // Regression test (docs/VP_SPEC.md (D-1)): ToLiss AUTO doors close L1 ~13 min
+  // after aircraft load even mid-boarding, and the pilot may reopen L1
+  // manually. Door events must never prematurely trigger BoardingComplete,
+  // shift the doors-close time, or stop boarding music.
+  Flight f;
+  f.purser.setAircraft(tolissType(toliss::Family::A320, true));
+  f.s.zuluSec = hms(3, 12, 9);
+  f.s.pax = 121;
+  f.s.acPower = false;
+  f.purser.setBoardingPlan(etdPlan(hms(4, 0), 1, 121));
+  f.run(105, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.run(569, [](TolissSim& x) { x.acPower = true; });
+  CHECK(f.out.played.empty());
+  f.doubleFlick();
+  f.run(116);
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  const double end = f.purser.boardingEndsAt();
+  f.run(6, [](TolissSim& x) {
+    x.doorMax = 0, x.doorFwd = 0;
+  });  // ToLiss AUTO closes L1.
+  f.run(21);
+  f.run(30, [](TolissSim& x) {
+    x.doorMax = 1, x.doorFwd = 1;
+  });  // Pilot manually reopens L1.
+  f.run(300, [](TolissSim& x) {
+    x.doorMax = 0, x.doorFwd = 0;
+  });  // L1 closes again.
+  CHECK(f.count("BoardingComplete") == 0);
+  CHECK(f.purser.boardingEndsAt() == doctest::Approx(end));
+  REQUIRE(!f.out.music.empty());
+  CHECK(f.out.music.back().second);
+  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 2400));
+  CHECK(f.t == doctest::Approx(end).epsilon(0.001));
+  f.run(60, [](TolissSim& x) {
+    x.doorMax = 1;
+  });  // Reopening a door after BoardingComplete must not restart boarding.
+  CHECK(f.purser.stageLabel() == "Boarding complete");
+  f.run(20, [](TolissSim& x) { x.beacon = true; });
+  f.run(150, [](TolissSim& x) { x.doorMax = 0; });
+  CHECK(f.count("ArmDoors") == 1);
+  CHECK(f.count("BoardingComplete") == 1);
+}
+
+// Pilot signals: cabin calls and NO SMOKING flicks (docs/VP_SPEC.md § 4.3a,
+// D-21, D-23, D-25, D-35, D-37).
+
+TEST_CASE(
+    "a cabin call during boarding halves the loading time; three within 5 s "
+    "complete it (D-21)") {
+  Flight f;
+  f.run(5);
+  f.run(120, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
+  f.run(60);
+  REQUIRE(f.purser.stageLabel() == "Boarding");
+  const double left = f.purser.boardingEndsAt() - f.t;
+  f.purser.cabinCall();
+  f.run(0.25);
+  CHECK(f.purser.boardingEndsAt() - f.t ==
+        doctest::Approx(left / 2).epsilon(0.01));
+  CHECK(f.count("BoardingComplete") == 0);
+  f.run(30);
+  CHECK(f.count("BoardingComplete") == 0);
+  for (int k = 0; k < 3; ++k) {
+    f.purser.cabinCall();
+    f.run(1);
+  }
+  CHECK(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 20));
+  CHECK(f.count("ArmDoors") ==
+        0);  // ArmDoors still requires beacon, movement, or engines.
+}
+
+TEST_CASE(
+    "a NO SMOKING flick during the safety briefing makes the cabin check "
+    "quick (Fenix expedite)") {
   Flight f;
   f.set.expediteSeconds = 10;
   f.run(5);
@@ -576,18 +1050,19 @@ TEST_CASE(
   });
   REQUIRE(f.runUntil([&] { return f.count("SafetyBriefing") == 1; }, 200));
   const double briefingStart = f.t;
-  f.purser.cabinCall();  // not taxied hurries the check not lineup
-  f.run(1);
-  // briefing is 150s in the fake player expedited check at most 10s then
-  // cabinsecured
+  f.flick();  // Has not taxied (> 5 kt), so flick expedites check rather than
+              // signalling line-up.
+  // Fixture briefing is 150 s, plus <= 10 s expedited check and chain gap.
   REQUIRE(f.runUntil([&] { return f.purser.calling(); }, 400));
   CHECK(f.t - briefingStart < 150 + 10 + 4);
   CHECK(f.count("CrewTakeSeats(takeoff)") == 0);
   CHECK(f.lastOutcome(AnnType::SafetyBriefing) ==
-        Outcome::Played);  // briefing not cut
+        Outcome::Played);  // Expedite lets the active briefing finish.
 }
 
-TEST_CASE("a cabin call during the cabin check before takeoff expedites it") {
+TEST_CASE(
+    "a NO SMOKING flick during the cabin check before takeoff hurries it; a "
+    "cabin call doesn't") {
   Flight f;
   f.out.durations[AnnType::SafetyBriefing] = 20;
   f.run(5);
@@ -597,9 +1072,13 @@ TEST_CASE("a cabin call during the cabin check before takeoff expedites it") {
   REQUIRE(f.runUntil(
       [&] { return f.lastOutcome(AnnType::SafetyBriefing) == Outcome::Played; },
       300));
-  f.run(5);  // 2 min check for 150 pax on a321
+  f.run(5);  // Normal cabin check takes ~2 min for 150 pax on A321.
   REQUIRE(!f.purser.calling());
-  f.purser.cabinCall();
+  f.purser.cabinCall();  // Cabin calls do not expedite pre-takeoff checks
+                         // (docs/VP_SPEC.md § 4.3a).
+  f.run(20);
+  REQUIRE(!f.purser.calling());
+  f.flick();
   CHECK(f.runUntil([&] { return f.purser.calling(); }, 20));
 }
 
@@ -613,418 +1092,90 @@ TEST_CASE(
   f.run(10);
   f.phase(Phase::Descent);
   f.run(5, [](TolissSim& x) { x.vsFpm = -2000; });
-  f.purser.cabinCall();  // before descentstarted check after it is quick
+  f.purser.cabinCall();  // Arrives before DescentStarted; expedites the check
+                         // that follows it.
   REQUIRE(f.runUntil(
       [&] { return f.lastOutcome(AnnType::DescentStarted) == Outcome::Played; },
       200));
-  f.run(1, [](TolissSim& x) { x.aglFt = 9000; });  // under the ready height
+  f.run(1, [](TolissSim& x) {
+    x.aglFt = 9000;
+  });  // Below 10,000 ft AGL ready height (docs/VP_SPEC.md § 4.1).
   CHECK(f.runUntil([&] { return f.purser.calling(); }, 25));
 }
 
-TEST_CASE("a cabin call with nothing to do changes nothing") {
+TEST_CASE(
+    "a cabin call in the climb or cruise is Turbulence, at most every 2 min; "
+    "SeatbeltSignOn without the file (D-35)") {
   Flight f;
   f.s.onGround = false;
   f.s.aglFt = 30000;
+  f.s.mslFt = 30000;
   f.phase(Phase::Cruise);
   f.run(10);
   f.purser.cabinCall();
   f.run(10);
-  CHECK(f.out.played.empty());
-}
-
-// simbrief schedule 4.1a
-
-namespace {
-
-BoardingPlan planAt(double boardingAtSec, int seqno = 1) {
-  BoardingPlan p;
-  p.valid = true;
-  p.seqno = seqno;
-  p.boardingAtSec = boardingAtSec;
-  p.etdSec = boardingAtSec + 35 * 60;
-  p.summary = "test plan";
-  return p;
-}
-
-void scheduleMode(Flight& f, double zulu) {
-  f.set.boardingStart = static_cast<int>(BoardingStart::Schedule);
-  f.s.zuluSec = zulu;
-}
-
-}  // namespace
-
-TEST_CASE("boarding music survives a power transfer, not a power loss") {
-  // D-31: a loss shorter than 3 s is a transfer; the PA's cut-out silences
-  // the music for it and the playlist goes on. A longer loss stops it.
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(planAt(12 * 3600 + 600));
-  f.run(5);
-  f.run(800, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  REQUIRE(!f.out.music.empty());
-  REQUIRE(f.out.music.back().second);
-  const size_t changes = f.out.music.size();
-  f.run(2, [](TolissSim& x) { x.acPower = false; });
-  f.run(10, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.out.music.size() == changes);  // never stopped
-  f.run(5, [](TolissSim& x) { x.acPower = false; });
-  REQUIRE(f.out.music.size() == changes + 1);
-  CHECK(!f.out.music.back().second);  // stopped after 3 s
-  f.run(2, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.out.music.back().second);  // back with the power
-}
-
-TEST_CASE(
-    "schedule: a plan seen before the boarding time waits silently, then "
-    "boards on time") {
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(planAt(12 * 3600 + 600));
-  f.run(5);
-  f.run(500, [](TolissSim& x) {
-    x.doorMax = 1, x.doorFwd = 1;
-  });  // auto door open way before boarding
-  CHECK(f.out.played.empty());
-  CHECK(f.out.music.empty());
-  CHECK(f.purser.nextLabel().find("Boarding at 12:10Z") != std::string::npos);
-  f.run(150);
-  CHECK(f.purser.stageLabel() == "Boarding");
-  CHECK(f.count("BoardingWelcome") >= 1);
-  REQUIRE(!f.out.music.empty());
-  CHECK(f.out.music.back().second);
-  f.run(20, [](TolissSim& x) {
-    x.doorMax = 0, x.doorFwd = 0;
-  });  // auto closes it boarding goes on
-  CHECK(f.count("BoardingComplete") == 0);
-  // on schedule done 10 min before etd 12:10z board 12:45z etd no warning
-  const double end = f.purser.boardingEndsAt();
-  CHECK(end == doctest::Approx(600 + 25 * 60).epsilon(0.001));  // t 600 12:10z
-  CHECK(f.purser.boardingNote().empty());
-  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 1800));
-  CHECK(f.t == doctest::Approx(end).epsilon(0.002));
-  CHECK(f.count("ArmDoors") == 0);  // fenix armdoors waits for the beacon
-  f.run(20, [](TolissSim& x) { x.beacon = true; });
-  CHECK(f.count("ArmDoors") == 1);
-}
-
-TEST_CASE(
-    "schedule: the boarding time comes with the doors shut: boarding starts, "
-    "ends on the beacon") {
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(planAt(12 * 3600 + 60));
-  f.run(120);
-  CHECK(f.purser.stageLabel() == "Boarding");
-  f.run(200);
-  CHECK(f.count("BoardingComplete") == 0);
-  f.run(10, [](TolissSim& x) { x.beacon = true; });
-  CHECK(f.count("BoardingComplete") == 1);
-}
-
-TEST_CASE("schedule: a late load uses the doors rule") {
-  Flight f;
-  scheduleMode(f, 12 * 3600 + 300);  // boarding time was 5 min ago
-  f.purser.setBoardingPlan(planAt(12 * 3600));
-  f.run(60);
-  CHECK(f.purser.stageLabel() == "At the gate");
-  CHECK(f.purser.nextLabel().find("after a door is open") != std::string::npos);
-  f.run(10, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(f.purser.stageLabel() == "At the gate");  // not 15s yet
-  f.run(10);
-  CHECK(f.purser.stageLabel() == "Boarding");
-}
-
-TEST_CASE("schedule: without a valid plan the doors rule applies") {
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(BoardingPlan{});
-  f.run(30);
-  CHECK(f.out.played.empty());
-  f.run(20, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(f.purser.stageLabel() == "Boarding");
-
-  Flight g;  // plan but no zulu doors too
-  g.set.boardingStart = static_cast<int>(BoardingStart::Schedule);
-  g.purser.setBoardingPlan(planAt(12 * 3600));
-  g.run(5);
-  g.run(20, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(g.purser.stageLabel() == "Boarding");
-}
-
-TEST_CASE("schedule: a cabin call before the boarding time starts boarding") {
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(planAt(13 * 3600));
-  f.run(30, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(f.purser.stageLabel() == "At the gate");
+  CHECK(f.count("Turbulence") == 1);
   f.purser.cabinCall();
-  f.run(60);
-  CHECK(f.purser.stageLabel() == "Boarding");
-  CHECK(f.count("BoardingWelcome") == 1);
-}
-
-TEST_CASE(
-    "schedule: a plan re-timed into the past while waiting starts boarding "
-    "now") {
-  Flight f;
-  scheduleMode(f, 12 * 3600);
-  f.purser.setBoardingPlan(planAt(12 * 3600 + 1800));
-  f.run(60, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(f.purser.stageLabel() == "At the gate");
-  f.purser.setBoardingPlan(planAt(12 * 3600 + 30, 2));  // new ofp w earlier etd
-  f.run(5);
-  CHECK(f.purser.stageLabel() == "Boarding");
-}
-
-// modeled boarding 4.1b d1 d21
-
-namespace {
-
-BoardingPlan plan(double boardingAtSec, double etdSec, int seqno = 1,
-                  int pax = 0) {
-  BoardingPlan p;
-  p.valid = true;
-  p.seqno = seqno;
-  p.boardingAtSec = secondOfDay(boardingAtSec);
-  p.etdSec = secondOfDay(etdSec);
-  p.pax = pax;
-  p.summary = "test plan";
-  return p;
-}
-
-double hms(int h, int m, int s = 0) { return h * 3600.0 + m * 60.0 + s; }
-
-}  // namespace
-
-TEST_CASE(
-    "Run1: ToLiss AUTO closing L1 mid-boarding, then AUTO -> OPEN, doesn't end "
-    "boarding") {
-  // run1 2026-11-01 a320neo eddm dlh432 plan at 03:12z for 03:26z etd 04:00z l1
-  // open from load power at 105s cabin call 678s auto closed l1 794-800s owner
-  // set it open at 821s 0.2.0 played boardingcomplete at 809s
-  Flight f;
-  f.purser.setAircraft(tolissType(toliss::Family::A320, true));
-  scheduleMode(f, hms(3, 12, 9));
-  f.s.pax = 121;
-  f.s.acPower = false;
-  f.purser.setBoardingPlan(plan(hms(3, 26), hms(4, 0), 1, 121));
-  f.run(105, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
-  f.run(573, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.out.played.empty());  // waiting for 03:26z
-  f.purser.cabinCall();
-  f.run(116);  // t 794
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  const double end = f.purser.boardingEndsAt();
-  // early start schedule etd 10 min capped at 1.5x natural no warning
-  CHECK(end - 678.25 > 872);
-  CHECK(f.purser.boardingNote().empty());
-  f.run(6,
-        [](TolissSim& x) { x.doorMax = 0, x.doorFwd = 0; });  // auto closes l1
-  f.run(21);
-  f.run(30, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });  // set to open
-  f.run(300,
-        [](TolissSim& x) { x.doorMax = 0, x.doorFwd = 0; });  // and shut again
-  CHECK(f.count("BoardingComplete") == 0);
-  CHECK(f.purser.stageLabel() == "Boarding");
-  CHECK(f.purser.boardingEndsAt() ==
-        doctest::Approx(end));  // door events never move the end
-  REQUIRE(!f.out.music.empty());
-  CHECK(f.out.music.back().second);  // music never stopped
-  REQUIRE(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 2400));
-  CHECK(f.t == doctest::Approx(end).epsilon(0.001));
-  f.run(60, [](TolissSim& x) {
-    x.doorMax = 1;
-  });  // reopened after boardingcomplete
-  CHECK(f.purser.stageLabel() == "Boarding complete");  // stays complete
-  f.run(20, [](TolissSim& x) { x.beacon = true; });
-  f.run(150, [](TolissSim& x) { x.doorMax = 0; });
-  CHECK(f.count("ArmDoors") == 1);
-  CHECK(f.count("BoardingComplete") == 1);
-}
-
-TEST_CASE(
-    "boarding: the natural length without a plan; beacon, pushback, engines or "
-    "slides end it sooner") {
-  // 150 pax a321 factor 1.25 300 6 x 150 x 1.25 1500s plus minus 15 pct
-  Flight f;
-  f.run(5);
-  f.run(20, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  const double len = f.purser.boardingEndsAt() - f.t;
-  CHECK(len > 1275 - 10);
-  CHECK(len < 1725);
-  CHECK(f.purser.nextLabel().find("BoardingWelcome") != std::string::npos);
-  bool listed = false;
-  for (const std::string& p : f.purser.pendingLabels())
-    listed = listed || p.rfind("BoardingComplete in ", 0) == 0;
-  CHECK(listed);
-
-  const std::function<void(TolissSim&)> enders[] = {
-      [](TolissSim& x) { x.beacon = true; },
-      [](TolissSim& x) { x.gsKt = 2; },
-      [](TolissSim& x) { x.enginesRunning = 1; },
-      [](TolissSim& x) { x.slidesArmed = true; },
-  };
-  for (const auto& end : enders) {
-    Flight g;
-    g.run(5);
-    g.run(60, [](TolissSim& x) { x.doorMax = 1; });
-    REQUIRE(g.purser.stageLabel() == "Boarding");
-    g.run(20, end);
-    CHECK(g.count("BoardingComplete") == 1);
-    CHECK(g.indexOf("BoardingComplete") < g.indexOf("ArmDoors"));
-  }
-}
-
-TEST_CASE("a cabin call during boarding completes it within 60 s (D-21)") {
-  Flight f;
-  f.run(5);
-  f.run(120, [](TolissSim& x) { x.doorMax = 1; });
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  f.purser.cabinCall();
-  f.run(1);
-  CHECK(f.purser.boardingEndsAt() <= f.t + 60);
-  CHECK(f.runUntil([&] { return f.count("BoardingComplete") == 1; }, 62));
-  CHECK(f.count("ArmDoors") == 0);  // armdoors still waits for the beacon
-}
-
-TEST_CASE(
-    "schedule: a late start with a close ETD shortens boarding and warns "
-    "(forgotten SimBrief OBT)") {
-  // dispatched 22:00z w default obt 22:30z boarding 21:56z already passed
-  // before load
-  Flight f;
-  f.purser.setAircraft(tolissType(toliss::Family::A320, false));
-  scheduleMode(f, hms(22, 4, 50) -
-                      0.25);  // settle makes doors open at 22:05:05 like before
-  f.purser.setBoardingPlan(plan(hms(21, 56), hms(22, 30)));
-  f.run(5);
-  f.run(16, [](TolissSim& x) { x.doorMax = 1; });  // doors rule
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  const double len = f.purser.boardingEndsAt() - f.t;
-  CHECK(len == doctest::Approx(hms(22, 20) - hms(22, 5, 21))
-                   .epsilon(0.01));  // to etd 10 min
-  CHECK(f.purser.boardingNote().find("Boarding shortened to 15 min") !=
-        std::string::npos);
-  CHECK(f.purser.boardingNote().find("only 24 min away") != std::string::npos);
-
-  Flight g;  // etd passed 5 min minimum
-  scheduleMode(g, hms(22, 40));
-  g.purser.setBoardingPlan(plan(hms(21, 56), hms(22, 30)));
-  g.run(5);
-  g.run(16, [](TolissSim& x) { x.doorMax = 1; });
-  REQUIRE(g.purser.stageLabel() == "Boarding");
-  CHECK(g.purser.boardingEndsAt() - g.t == doctest::Approx(300).epsilon(0.01));
-  CHECK(g.purser.boardingNote().find("has passed") != std::string::npos);
-  REQUIRE(g.runUntil([&] { return g.count("BoardingComplete") == 1; }, 310));
-
-  Flight h;  // doors mode plan doesnt time boarding
-  h.set.boardingStart = static_cast<int>(BoardingStart::Doors);
-  h.s.zuluSec = hms(22, 5);
-  h.purser.setBoardingPlan(plan(hms(21, 56), hms(22, 30)));
-  h.run(5);
-  h.run(16, [](TolissSim& x) { x.doorMax = 1; });
-  CHECK(h.purser.boardingEndsAt() - h.t > 1275 - 10);
-  CHECK(h.purser.boardingNote().empty());
-}
-
-TEST_CASE(
-    "schedule: a boarding time over 60 min ahead means the X-Plane clock is "
-    "off: doors rule and a warning") {
-  Flight f;
-  scheduleMode(f, hms(14, 0));
-  f.purser.setBoardingPlan(plan(hms(21, 26), hms(22, 0)));
-  f.run(5);
-  CHECK(f.purser.boardingNote().find("7:26 h away") != std::string::npos);
-  CHECK(f.purser.stageLabel() == "At the gate");
-  f.run(20, [](TolissSim& x) { x.doorMax = 1; });
-  REQUIRE(f.purser.stageLabel() == "Boarding");
-  const double len = f.purser.boardingEndsAt() - f.t;
-  CHECK(len > 1275 - 10);  // natural length etd meaningless w this clock
-  CHECK(len < 1725);
-  CHECK(f.purser.boardingNote().find("X-Plane clock") != std::string::npos);
-}
-
-TEST_CASE(
-    "schedule: setting the X-Plane clock to the flight's time evaluates the "
-    "plan again") {
-  Flight f;
-  scheduleMode(f, hms(14, 0));
-  f.purser.setBoardingPlan(plan(hms(21, 26), hms(22, 0)));
   f.run(10);
-  REQUIRE(!f.purser.boardingNote().empty());
-  f.s.zuluSec = hms(21, 0);  // user sets the time
-  f.run(5);
-  CHECK(f.purser.boardingNote().empty());
-  CHECK(f.purser.nextLabel().find("Boarding at 21:26Z") != std::string::npos);
-  f.run(60, [](TolissSim& x) {
-    x.doorMax = 1;
-  });  // waiting now open doors dont start it
-  CHECK(f.purser.stageLabel() == "At the gate");
-}
-
-TEST_CASE(
-    "doors rule: ToLiss closed the door before AC power: boarding starts once "
-    "power is on") {
-  Flight f;
-  f.s.acPower = false;
-  f.run(60, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
-  f.run(300, [](TolissSim& x) {
-    x.doorMax = 0, x.doorFwd = 0;
-  });  // auto closes it still cold and dark
-  CHECK(f.purser.stageLabel() == "At the gate");
-  f.run(10, [](TolissSim& x) { x.acPower = true; });
-  CHECK(f.purser.stageLabel() == "At the gate");
+  CHECK(f.count("Turbulence") == 1);
+  f.run(110);
+  f.purser.cabinCall();
   f.run(10);
-  CHECK(f.purser.stageLabel() == "Boarding");
-
-  Flight g;  // never seen open no boarding w/o a call
-  g.run(200);
-  CHECK(g.purser.stageLabel() == "At the gate");
-}
-
-TEST_CASE(
-    "turnaround: AUTO closing the door in the gap still boards at the gap end; "
-    "a reopen ends the gap early") {
-  auto landed = [](Flight& f) {
-    f.set.turnaround = true;
-    f.set.turnaroundGap = 300;
-    f.run(5);
-    f.boardAndDepart();
-    f.run(5, [](TolissSim& x) { x.interphoneOn = true; });
-    f.run(5, [](TolissSim& x) { x.interphoneOn = false; });
-    f.takeoffAndClimb();
-    f.descendAndLand();
-    REQUIRE(f.purser.stageLabel() == "Turnaround");
-  };
-  Flight f;
-  landed(f);
-  const int welcomes = f.count("BoardingWelcome");
-  f.run(100, [](TolissSim& x) {
-    x.doorMax = 0, x.doorFwd = 0;
-  });  // auto closes it during the gap
-  CHECK(f.purser.stageLabel() == "Turnaround");
-  CHECK(f.runUntil([&] { return f.purser.stageLabel() == "Boarding"; }, 300));
-  f.run(60);
-  CHECK(f.count("BoardingWelcome") > welcomes);
+  CHECK(f.count("Turbulence") == 2);
 
   Flight g;
-  landed(g);
-  g.run(30, [](TolissSim& x) { x.doorMax = 0, x.doorFwd = 0; });
-  g.run(20, [](TolissSim& x) {
-    x.doorMax = 1, x.doorFwd = 1;
-  });  // closed then opened
-  CHECK(g.purser.stageLabel() == "Boarding");
+  g.out.missing = {AnnType::Turbulence};
+  g.s.onGround = false;
+  g.s.aglFt = 30000;
+  g.s.mslFt = 30000;
+  g.phase(Phase::Cruise);
+  g.run(10);
+  g.purser.cabinCall();
+  g.run(10);
+  CHECK(g.count("Turbulence") == 0);
+  CHECK(g.count("SeatbeltSignOn") == 1);
 }
 
-// toliss cross checks no fmgs estimate 4.1 4.2 d20
+TEST_CASE(
+    "cruise: a NO SMOKING flick is the top of descent: DescentStarted now, the "
+    "cabin service dropped (D-37)") {
+  Flight f;
+  f.s.onGround = false;
+  f.s.aglFt = 20000;
+  f.s.mslFt = 20000;
+  f.phase(Phase::Climb);
+  f.run(10);
+  f.flick();  // Flick in Climb after AfterTakeoff has no effect
+              // (docs/VP_SPEC.md § 4.3a).
+  CHECK(f.out.played.empty());
+  f.phase(Phase::Cruise);
+  f.run(60, [](TolissSim& x) { x.aglFt = 36000, x.mslFt = 36000; });
+  f.flick();
+  f.run(10);
+  CHECK(f.count("DescentStarted") == 1);
+  CHECK(f.lastOutcome(AnnType::CabinService) == Outcome::Skipped);
+  f.run(900);
+  CHECK(f.count("CabinService") == 0);
+  f.phase(Phase::Descent);
+  f.run(1, [](TolissSim& x) { x.vsFpm = -2000, x.aglFt = 9000; });
+  REQUIRE(f.runUntil([&] { return f.purser.calling(); }, 300));
+  CHECK(f.count("DescentStarted") ==
+        1);  // Entering Phase::Descent does not repeat DescentStarted.
+  f.answerCab();
+  f.flick();
+  f.run(10);
+  CHECK(f.count("CrewTakeSeats(landing)") == 1);
+}
+
+// ToLiss takeoff/touchdown cross-checks and uninitialized-FMS phase estimation
+// (docs/VP_SPEC.md § 4.1, § 4.2, D-20).
 
 TEST_CASE(
     "takeoff thrust from the thrust levers when the FMGS stays at PreFlight") {
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   f.run(20, [](TolissSim& x) {
     x.doorMax = 0, x.beacon = true, x.enginesRunning = 2, x.gsKt = 2;
@@ -1033,7 +1184,7 @@ TEST_CASE(
   REQUIRE(f.count("SafetyBriefing") == 1);
   f.run(5, [](TolissSim& x) {
     x.gsKt = 8, x.throttleMax = 0.88f;
-  });  // flx rolling apphase still 0
+  });  // Thrust levers at FLX detent while rolling; FMS stays PreFlight.
   CHECK(f.lastOutcome(AnnType::SafetyBriefing) == Outcome::Stopped);
 }
 
@@ -1041,13 +1192,16 @@ TEST_CASE("takeoff thrust from the ECAM flight phase") {
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   f.run(20, [](TolissSim& x) {
     x.doorMax = 0, x.beacon = true, x.enginesRunning = 2, x.gsKt = 2;
   });
   f.run(75);
   REQUIRE(f.count("SafetyBriefing") == 1);
-  f.run(2, [](TolissSim& x) { x.ecamPhase = 3; });  // to power not rolling yet
+  f.run(2, [](TolissSim& x) {
+    x.ecamPhase = 3;
+  });  // ECAM phase 3 = takeoff power set, before ground roll.
   CHECK(f.lastOutcome(AnnType::SafetyBriefing) == Outcome::Stopped);
 }
 
@@ -1055,6 +1209,7 @@ TEST_CASE("thrust levers below the FLX detent are not takeoff thrust") {
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   f.run(20, [](TolissSim& x) {
     x.doorMax = 0, x.beacon = true, x.enginesRunning = 2, x.gsKt = 2;
@@ -1063,7 +1218,7 @@ TEST_CASE("thrust levers below the FLX detent are not takeoff thrust") {
   REQUIRE(f.count("SafetyBriefing") == 1);
   f.run(10, [](TolissSim& x) {
     x.gsKt = 15, x.throttleMax = 0.3f;
-  });  // taxi thrust
+  });  // Taxi thrust (below FLX detent).
   CHECK(f.lastOutcome(AnnType::SafetyBriefing) == Outcome::Playing);
 }
 
@@ -1075,7 +1230,8 @@ TEST_CASE(
   f.boardAndDepart();
   f.run(5, [](TolissSim& x) { x.interphoneOn = true; });
   f.run(5, [](TolissSim& x) { x.interphoneOn = false; });
-  // apphase stuck at 0 all flight qpac altitude drive the estimate
+  // FMS phase stays at PreFlight (0) all flight; QPAC phase hints and altitude
+  // drive phase estimation (docs/VP_SPEC.md (D-20)).
   f.run(30, [](TolissSim& x) {
     x.gsKt = 140, x.throttleMax = 0.88f, x.ecamPhase = 4;
   });
@@ -1083,7 +1239,8 @@ TEST_CASE(
     x.onGround = false, x.aglFt = 800, x.vsFpm = 2500, x.ecamPhase = 5,
     x.qpacPhase = 6;
   });
-  CHECK(!f.purser.phaseEstimated());  // 30s after liftoff
+  CHECK(
+      !f.purser.phaseEstimated());  // Estimator activates after 30 s airborne.
   f.run(200, [](TolissSim& x) {
     x.aglFt = 8000, x.mslFt = 8000, x.qpacPhase = 8, x.throttleMax = 0.7f;
   });
@@ -1092,7 +1249,7 @@ TEST_CASE(
   f.run(300, [](TolissSim& x) { x.aglFt = 30000, x.mslFt = 30000; });
   f.run(900, [](TolissSim& x) {
     x.vsFpm = 0, x.aglFt = 34000, x.mslFt = 34000;
-  });  // level no cruise alt
+  });  // Level flight infers Cruise without an FMS cruise altitude.
   CHECK(f.purser.phase() == Phase::Cruise);
   CHECK(f.count("CabinService") == 1);
   f.run(300, [](TolissSim& x) {
@@ -1118,15 +1275,15 @@ TEST_CASE("touchdown from the ECAM flight phase drops the landing calls") {
   f.run(5, [](TolissSim& x) { x.aglFt = 20; });
   f.run(5, [](TolissSim& x) {
     x.ecamPhase = 8;
-  });  // gear ref hasnt said on ground yet
+  });  // ECAM phase 8 (touchdown) fires before onGround becomes true.
   f.run(150, [](TolissSim& x) {
     x.onGround = true, x.aglFt = 0, x.gsKt = 20, x.ecamPhase = 9;
   });
   CHECK(f.count("AfterLanding") == 1);
 }
 
-// 0.2.2 stuff departure pacing pilot signals landing hot start turnaround
-// switch
+// Departure pacing, line-up/landing signals, hot starts, settle, and
+// turnaround (docs/VP_SPEC.md § 4.1–4.4).
 
 TEST_CASE(
     "the safety briefing waits for the aircraft to move: 20-40 s after, and 60 "
@@ -1134,10 +1291,11 @@ TEST_CASE(
   Flight f;
   f.run(5);
   f.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  f.doubleFlick();
   f.run(60);
   f.run(20, [](TolissSim& x) {
     x.doorMax = 0, x.beacon = true;
-  });  // armdoors at the gate no tug yet
+  });  // Beacon on at gate (no pushback movement yet).
   REQUIRE(f.count("ArmDoors") == 1);
   f.run(600);
   CHECK(f.count("PreSafetyBriefing") == 0);
@@ -1151,35 +1309,40 @@ TEST_CASE(
   CHECK(f.t - push >= 20 - 0.5);
   CHECK(f.t - push <= 40 + 0.5);
 
-  Flight g;  // pushed right away still at least 60s after armdoors
+  Flight
+      g;  // Immediate pushback still respects the 60 s minimum after ArmDoors.
   g.run(5);
   g.run(30, [](TolissSim& x) { x.doorMax = 1; });
+  g.doubleFlick();
   g.run(60);
   g.run(0.25, [](TolissSim& x) { x.doorMax = 0, x.beacon = true, x.gsKt = 2; });
   const double armed = g.t;
   REQUIRE(g.runUntil([&] { return g.count("PreSafetyBriefing") == 1; }, 200));
   CHECK(g.t - armed >=
-        60 + 8 - 1);  // boardingcomplete armdoors 8s each then 60s
+        60 + 8 - 1);  // Default 8 s clip duration for ArmDoors plus 60 s delay.
 }
 
 TEST_CASE(
-    "line-up: strobe ON (not AUTO) or a cabin call once taxiing fire seats for "
-    "takeoff (D-23)") {
+    "line-up: strobe ON (not AUTO) or a NO SMOKING flick once taxiing fire "
+    "seats for takeoff (D-23)") {
   Flight f;
   f.run(5);
   f.boardAndDepart();
   f.answerCab();
-  f.run(30, [](TolissSim& x) { x.strobeOn = 0; });  // strobe auto
+  f.run(30, [](TolissSim& x) {
+    x.strobeOn = 0;
+  });  // Strobe at AUTO (not ON) does not count.
   CHECK(f.count("CrewTakeSeats(takeoff)") == 0);
   f.run(10, [](TolissSim& x) { x.strobeOn = 1; });
   CHECK(f.count("CrewTakeSeats(takeoff)") == 1);
 
-  Flight g;  // boardanddepart taxis at 15 kt engines on
+  Flight g;  // boardAndDepart() reaches 15 kt taxi speed, so flick signals
+             // line-up.
   g.run(5);
   g.boardAndDepart();
   g.answerCab();
   REQUIRE(g.count("CrewTakeSeats(takeoff)") == 0);
-  g.purser.cabinCall();
+  g.flick();
   g.run(10);
   CHECK(g.count("CrewTakeSeats(takeoff)") == 1);
 }
@@ -1195,14 +1358,13 @@ TEST_CASE(
   });
   REQUIRE(f.runUntil([&] { return f.count("SafetyBriefing") == 1; }, 200));
   const double start = f.t;
-  f.run(5, [](TolissSim& x) {
-    x.landingLights = true;
-  });  // lights on during the briefing
+  f.run(5, [](TolissSim& x) { x.landingLights = true; });
   REQUIRE(f.runUntil([&] { return f.purser.calling(); }, 400));
   CHECK(f.t - start < 150 + 10 + 4);
   CHECK(f.lastOutcome(AnnType::SafetyBriefing) ==
-        Outcome::Played);                         // briefing plays out
-  CHECK(f.count("CrewTakeSeats(takeoff)") == 0);  // behind the cabins call
+        Outcome::Played);  // Early line-up signal lets the briefing finish.
+  CHECK(f.count("CrewTakeSeats(takeoff)") ==
+        0);  // Waits until CabinSecured is answered.
   f.answerCab();
   CHECK(f.runUntil([&] { return f.count("CrewTakeSeats(takeoff)") == 1; }, 30));
 }
@@ -1222,30 +1384,28 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "climb: a NO SMOKING flick or a cabin call means crew may leave seats: "
-    "AfterTakeoff now (D-25)") {
+    "climb: a NO SMOKING flick means crew may leave their seats: AfterTakeoff "
+    "now; a cabin call there is Turbulence (D-25, D-35)") {
   for (int useCall = 0; useCall < 2; ++useCall) {
     Flight f;
-    f.s.noSmoking = 1;
     f.run(5);
     f.boardAndDepart();
     f.answerCab();
     f.lineUp();
-    f.phase(Phase::Takeoff);  // fmgs stuck in takeoff phase so aftertakeoff
-                              // wouldnt come by itself
+    f.phase(Phase::Takeoff);  // Hold FMS in Takeoff so AfterTakeoff can only
+                              // come from the pilot flick.
     f.run(30, [](TolissSim& x) { x.gsKt = 140; });
     f.run(20, [](TolissSim& x) {
       x.onGround = false, x.aglFt = 2200, x.vsFpm = 2000;
     });
     REQUIRE(f.count("AfterTakeoff") == 0);
-    if (useCall) {
+    if (useCall)
       f.purser.cabinCall();
-    } else {
-      f.run(3, [](TolissSim& x) { x.noSmoking = 0; });
-      f.s.noSmoking = 1;
-    }
+    else
+      f.flick();
     f.run(10);
-    CHECK(f.count("AfterTakeoff") == 1);
+    CHECK(f.count("AfterTakeoff") == (useCall ? 0 : 1));
+    CHECK(f.count("Turbulence") == (useCall ? 1 : 0));
   }
 }
 
@@ -1256,21 +1416,20 @@ TEST_CASE(
   f.s.onGround = false;
   f.s.aglFt = 12000;
   f.s.mslFt = 12000;
-  f.s.noSmoking = 1;
   f.s.gearLeverDown = 0;
   f.phase(Phase::Cruise);
   f.run(10);
   f.phase(Phase::Descent);
-  f.run(150, [](TolissSim& x) {
-    x.vsFpm = -1000, x.aglFt = 8000;
-  });  // descentstarted then the landing check
+  f.run(150, [](TolissSim& x) { x.vsFpm = -1000, x.aglFt = 8000; });
   REQUIRE(f.count("DescentStarted") == 1);
   REQUIRE(f.runUntil([&] { return f.purser.calling(); }, 300));
   f.answerCab();
   CHECK(f.count("CabinSecured(landing)#ip") == 1);
   f.run(60);
-  CHECK(f.count("CrewTakeSeats(landing)") == 0);     // waits for the signal
-  f.run(20, [](TolissSim& x) { x.noSmoking = 0; });  // off for 20s isnt a flick
+  CHECK(f.count("CrewTakeSeats(landing)") == 0);
+  f.run(20, [](TolissSim& x) {
+    x.noSmoking = 0;
+  });  // Exceeds the 10 s max flick duration.
   f.run(5, [](TolissSim& x) { x.noSmoking = 1; });
   CHECK(f.count("CrewTakeSeats(landing)") == 0);
   f.run(3, [](TolissSim& x) { x.noSmoking = 0; });
@@ -1307,8 +1466,9 @@ TEST_CASE(
   f.answerCab();
   f.lineUp();
   f.takeoffAndClimb();
-  f.descendAndLand();         // done at touchdown
-  f.phase(Phase::PreFlight);  // toliss at shutdown
+  f.descendAndLand();
+  f.phase(Phase::PreFlight);  // ToLiss resets APPhase to PreFlight on engine
+                              // shutdown (docs/VP_SPEC.md § 4.2).
   f.run(120);
   CHECK(!f.purser.phaseEstimated());
 }
@@ -1322,42 +1482,48 @@ TEST_CASE(
   f.run(5);
   CHECK(f.purser.boardingNote().find("Shut the engines down at the gate") !=
         std::string::npos);
-  f.purser.cabinCall();
+  f.doubleFlick();
   f.run(60, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
   CHECK(f.count("BoardingWelcome") == 0);
   CHECK(f.count("PreSafetyBriefing") ==
-        0);  // parked departure waits for movement
-  f.run(30, [](TolissSim& x) {
-    x.enginesRunning = 0;
-  });  // shut down at the gate doors open doors rule
+        0);  // Even after skipping boarding, PreSafetyBriefing waits for
+             // movement (docs/VP_SPEC.md (D-22)).
+  f.run(30, [](TolissSim& x) { x.enginesRunning = 0; });
   CHECK(f.purser.boardingNote().empty());
-  CHECK(f.runUntil([&] { return f.purser.stageLabel() == "Boarding"; }, 30));
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.doubleFlick();
+  CHECK(f.purser.stageLabel() == "Boarding");
 }
 
 TEST_CASE(
     "settle: groundspeed while X-Plane settles the aircraft is not taken for "
     "movement") {
   Flight f;
-  f.settled = true;                            // drives the settle itself
-  f.run(2, [](TolissSim& x) { x.gsKt = 3; });  // first ticks after a load
+  f.settled = true;  // Bypass Flight::run()'s auto-advance to exercise the
+                     // 10 s settle window.
+  f.run(2, [](TolissSim& x) {
+    x.gsKt = 3;
+  });  // Spurious groundspeed during the initial 10 s settle after load.
   f.run(20, [](TolissSim& x) { x.gsKt = 0; });
   CHECK(f.purser.stageLabel() == "At the gate");
   f.run(30, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
   CHECK(f.purser.stageLabel() == "Boarding");
 }
 
 TEST_CASE(
     "turnaround off: flight complete; a new SimBrief OFP from here starts the "
     "next flight (D-26)") {
-  Flight f;  // turnaround off by default
-  f.purser.setBoardingPlan(planAt(
-      hms(23, 0), 1));  // ofp this flight departs with doors mode not timing
+  Flight f;  // set.turnaround is false by default.
+  f.purser.setBoardingPlan(etdPlan(
+      hms(23, 35),
+      1));  // s.zuluSec stays unset (-1), tracking seqno without timing doors.
   f.run(5);
   f.boardAndDepart();
   f.answerCab();
   f.lineUp();
   f.purser.setBoardingPlan(
-      BoardingPlan{});  // away from its origin it stops passing
+      BoardingPlan{});  // Clears plan in flight, matching leaving origin.
   f.takeoffAndClimb();
   f.descendAndLand();
   REQUIRE(f.count("DeboardingComplete") == 1);
@@ -1366,20 +1532,21 @@ TEST_CASE(
   CHECK(f.purser.stageLabel() == "Flight complete");
   CHECK(f.purser.packLocked());
   const int welcomes = f.count("BoardingWelcome");
-  f.run(600);  // doors open but the flight is over
+  f.run(600);
   CHECK(f.count("BoardingWelcome") == welcomes);
-  f.purser.setBoardingPlan(planAt(
-      hms(23, 0), 1));  // same ofp passing again at its origin no new flight
+  f.purser.setBoardingPlan(
+      etdPlan(hms(23, 35), 1));  // Same seqno (1) does not start a new flight.
   f.run(30);
   CHECK(f.purser.flightComplete());
-  f.purser.setBoardingPlan(planAt(hms(23, 0), 2));  // next legs ofp
+  f.purser.setBoardingPlan(
+      etdPlan(hms(23, 35), 2));  // New seqno (2) resets for the next leg.
   f.run(5);
   CHECK(!f.purser.flightComplete());
   CHECK(!f.purser.packLocked());
-  CHECK(f.runUntil([&] { return f.purser.stageLabel() == "Boarding"; }, 60));
+  CHECK(f.purser.stageLabel() == "At the gate");
+  f.doubleFlick();
+  CHECK(f.purser.stageLabel() == "Boarding");
 }
-
-// recorded flights from the developers local test data
 
 TEST_CASE("replay of recorded traces from the local test data") {
   namespace fs = std::filesystem;
@@ -1405,8 +1572,9 @@ TEST_CASE("replay of recorded traces from the local test data") {
     xn::testing::checkGolden(result.story,
                              fs::path(XN_LOCAL_DATA_DIR) / "golden",
                              e.path().stem().stem().string());
-    // old traces bake in old rules 0.2.0 ended boarding on the auto door so
-    // only check flight sequence invariants not the recorded calls
+    // Older traces reflect earlier trigger rules (e.g., AUTO door ending
+    // boarding), so verify flight-sequence invariants rather than exact parity
+    // with recorded calls.
     std::vector<std::string> replayed;
     for (const std::string& label : result.played)
       replayed.push_back(label.substr(0, label.find_first_of("#")));
@@ -1449,7 +1617,7 @@ TEST_CASE("replay of recorded traces from the local test data") {
         " announcement types, replayed " + std::to_string(replayed.size()) +
         " announcements";
     MESSAGE(summary);
-    if (std::getenv("XN_REPLAY_TIMELINE")) {  // the replay to compare
+    if (std::getenv("XN_REPLAY_TIMELINE")) {  // Optional diagnostic dump.
       std::string text = name + " replayed:\n";
       for (const std::string& line : result.summary) text += "  " + line + "\n";
       MESSAGE(text);
@@ -1463,16 +1631,18 @@ TEST_CASE(
     "the Coming-up list is structured; timeline rows carry zulu and local time "
     "(Timeline tab, 0.3.0)") {
   Flight f;
-  f.s.zuluSec = 13 * 3600 + 30 * 60;  // 13:30z
+  f.s.zuluSec = 13 * 3600 + 30 * 60;
   f.s.localTimeSec = 15 * 3600 + 30 * 60;
   f.run(5);
   f.run(20, [](TolissSim& x) { x.doorMax = 1, x.doorFwd = 1; });
+  f.doubleFlick();
   REQUIRE(f.purser.stageLabel() == "Boarding");
   const auto items = f.purser.pending();
   const auto lines = f.purser.pendingLabels();
   REQUIRE(items.size() == lines.size());
   REQUIRE(!items.empty());
-  // timed first soonest first conditions after
+  // Invariant: timed items first (ascending inSec), then conditional items
+  // (inSec < 0).
   bool seenCondition = false;
   double last = -1;
   for (const PendingItem& p : items) {
@@ -1499,7 +1669,8 @@ TEST_CASE(
   const TimelineRow& r = f.purser.timeline().back();
   CHECK(r.zuluSec > 13 * 3600 + 30 * 60);
   CHECK(r.zuluSec < 14 * 3600);
-  CHECK(r.localSec >= 15 * 3600 + 30 * 60);  // fixture holds local time still
+  CHECK(r.localSec >= 15 * 3600 + 30 * 60);  // Flight::run() advances zuluSec
+                                             // but holds localTimeSec fixed.
   CHECK(r.localSec < 16 * 3600);
 }
 
@@ -1510,7 +1681,7 @@ TEST_CASE("announcement labels and where they are heard (0.3.0)") {
     CHECK(!label.empty());
     CHECK(label != "?");
     CHECK(label.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 1) ==
-          std::string::npos);  // sentence case
+          std::string::npos);  // Sentence case: no uppercase after index 0.
     CHECK(std::string(heardOn(t, defaultMode(t))).size() > 0);
   }
   CHECK(annLabel(AnnType::CrewTakeSeats, CallContext::Landing) ==

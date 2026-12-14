@@ -1,78 +1,65 @@
 # Run1: ToLiss AUTO closing L1 mid-boarding, then AUTO -> OPEN, doesn't end boarding
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    10.25  note   boarding at 03:26Z (SimBrief, in 13:40)
-   688.50  note   boarding started (cabin call), complete in 23:12
-   688.50  out    music on
-   688.50  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-   688.50  next   BoardingWelcome in 0:39 | BoardingComplete in 23:12 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   728.50  out    play BoardingWelcome
-   728.50  event  BoardingWelcome playing: BoardingWelcome @z12258/l43200
-   728.50  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-   728.50  next   BoardingWelcome in 5:07 | BoardingComplete in 22:32 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-   736.50  event  BoardingWelcome played: BoardingWelcome @z12258/l43200
-   736.50  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-   736.50  next   BoardingWelcome in 4:59 | BoardingComplete in 22:24 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1035.75  out    play BoardingWelcome
-  1035.75  event  BoardingWelcome playing: BoardingWelcome @z12565/l43200
-  1035.75  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-  1035.75  next   BoardingWelcome in 4:23 | BoardingComplete in 17:25 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1043.75  event  BoardingWelcome played: BoardingWelcome @z12565/l43200
-  1043.75  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-  1043.75  next   BoardingWelcome in 4:15 | BoardingComplete in 17:17 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1299.00  out    play BoardingWelcome
-  1299.00  event  BoardingWelcome playing: BoardingWelcome @z12828/l43200
-  1299.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-  1299.00  next   BoardingWelcome in 3:46 | BoardingComplete in 13:02 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1307.00  event  BoardingWelcome played: BoardingWelcome @z12828/l43200
-  1307.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-  1307.00  next   BoardingWelcome in 3:38 | BoardingComplete in 12:54 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1526.00  out    play BoardingWelcome
-  1526.00  event  BoardingWelcome playing: BoardingWelcome @z13055/l43200
-  1526.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-  1526.00  next   BoardingWelcome in 2:23 | BoardingComplete in 9:15 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1534.00  event  BoardingWelcome played: BoardingWelcome @z13055/l43200
-  1534.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-  1534.00  next   BoardingWelcome in 2:15 | BoardingComplete in 9:07 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1670.00  out    play BoardingWelcome
-  1670.00  event  BoardingWelcome playing: BoardingWelcome @z13199/l43200
-  1670.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-  1670.00  next   BoardingWelcome in 3:50 | BoardingComplete in 6:51 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1678.00  event  BoardingWelcome played: BoardingWelcome @z13199/l43200
-  1678.00  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-  1678.00  next   BoardingWelcome in 3:42 | BoardingComplete in 6:43 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1900.25  out    play BoardingWelcome
-  1900.25  event  BoardingWelcome playing: BoardingWelcome @z13429/l43200
-  1900.25  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now BoardingWelcome
-  1900.25  next   BoardingComplete in 3:01 | BoardingWelcome in 3:20 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  1908.25  event  BoardingWelcome played: BoardingWelcome @z13429/l43200
-  1908.25  state  Boarding | PreFlight | boarding 688.50..2081.34 | attempt 1 | now -
-  1908.25  next   BoardingComplete in 2:53 | BoardingWelcome in 3:12 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
-  2081.50  note   boarding complete (boarding time up)
-  2081.50  out    music off
-  2081.50  out    play BoardingComplete
-  2081.50  event  BoardingComplete playing: BoardingComplete @z13610/l43200
-  2081.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
-  2081.50  next   ArmDoors on beacon, pushback or engine start
-  2089.50  event  BoardingComplete played: BoardingComplete @z13610/l43200
-  2089.50  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-  2089.50  next   ArmDoors on beacon, pushback or engine start
-  2161.75  out    play ArmDoors
-  2161.75  event  ArmDoors playing: ArmDoors @z13691/l43200
-  2161.75  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
-  2161.75  next   -
-  2169.75  event  ArmDoors played: ArmDoors @z13691/l43200
-  2169.75  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
-  2169.75  next   PreSafetyBriefing when the aircraft moves (pushback or taxi)
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+   687.50  note   boarding started (NO SMOKING flicked twice), loaded in 15:28, doors close in 26:23
+   687.50  out    music on
+   687.50  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+   687.50  next   BoardingWelcome in 0:39 | Everyone aboard in 15:28 | BoardingComplete, doors close in 26:23 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   727.50  out    play BoardingWelcome
+   727.50  event  BoardingWelcome playing: BoardingWelcome @z12256/l43200
+   727.50  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now BoardingWelcome
+   727.50  next   BoardingWelcome in 5:07 | Everyone aboard in 14:48 | BoardingComplete, doors close in 25:43 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+   735.50  event  BoardingWelcome played: BoardingWelcome @z12256/l43200
+   735.50  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+   735.50  next   BoardingWelcome in 4:59 | Everyone aboard in 14:40 | BoardingComplete, doors close in 25:35 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1034.75  out    play BoardingWelcome
+  1034.75  event  BoardingWelcome playing: BoardingWelcome @z12564/l43200
+  1034.75  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now BoardingWelcome
+  1034.75  next   BoardingWelcome in 4:23 | Everyone aboard in 9:41 | BoardingComplete, doors close in 20:36 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1042.75  event  BoardingWelcome played: BoardingWelcome @z12564/l43200
+  1042.75  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+  1042.75  next   BoardingWelcome in 4:15 | Everyone aboard in 9:33 | BoardingComplete, doors close in 20:28 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1298.00  out    play BoardingWelcome
+  1298.00  event  BoardingWelcome playing: BoardingWelcome @z12827/l43200
+  1298.00  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now BoardingWelcome
+  1298.00  next   BoardingWelcome in 3:46 | Everyone aboard in 5:18 | BoardingComplete, doors close in 16:13 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1306.00  event  BoardingWelcome played: BoardingWelcome @z12827/l43200
+  1306.00  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+  1306.00  next   BoardingWelcome in 3:38 | Everyone aboard in 5:10 | BoardingComplete, doors close in 16:05 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1525.00  out    play BoardingWelcome
+  1525.00  event  BoardingWelcome playing: BoardingWelcome @z13054/l43200
+  1525.00  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now BoardingWelcome
+  1525.00  next   Everyone aboard in 1:31 | BoardingWelcome in 2:23 | BoardingComplete, doors close in 12:26 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1533.00  event  BoardingWelcome played: BoardingWelcome @z13054/l43200
+  1533.00  state  Boarding | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+  1533.00  next   Everyone aboard in 1:23 | BoardingWelcome in 2:15 | BoardingComplete, doors close in 12:18 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
+  1616.25  note   everyone is aboard: the doors close in 10:54 (03:50Z)
+  1616.25  state  Everyone aboard, doors close 03:50Z | PreFlight | boarding 687.50..2271.00 | attempt 1 | now -
+  1616.25  next   BoardingComplete, doors close in 10:54 | BoardingComplete sooner on a cabin call, beacon, pushback or engine start
+  2271.00  note   boarding complete (the doors-close time)
+  2271.00  out    music off
+  2271.00  out    play BoardingComplete
+  2271.00  event  BoardingComplete playing: BoardingComplete @z13800/l43200
+  2271.00  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now BoardingComplete
+  2271.00  next   ArmDoors on beacon, pushback or engine start
+  2279.00  event  BoardingComplete played: BoardingComplete @z13800/l43200
+  2279.00  state  Boarding complete | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+  2279.00  next   ArmDoors on beacon, pushback or engine start
+  2351.25  out    play ArmDoors
+  2351.25  event  ArmDoors playing: ArmDoors @z13880/l43200
+  2351.25  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors
+  2351.25  next   -
+  2359.25  event  ArmDoors played: ArmDoors @z13880/l43200
+  2359.25  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now -
+  2359.25  next   PreSafetyBriefing when the aircraft moves (pushback or taxi)
 --- log ---
-INFO  purser: boarding at 03:26Z (SimBrief, in 13:40)
-INFO  purser: boarding started (cabin call), complete in 23:12
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 15:28, doors close in 26:23
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
 INFO  purser: BoardingWelcome playing: BoardingWelcome
-INFO  purser: BoardingWelcome playing: BoardingWelcome
-INFO  purser: BoardingWelcome playing: BoardingWelcome
-INFO  purser: boarding complete (boarding time up)
+INFO  purser: everyone is aboard: the doors close in 10:54 (03:50Z)
+INFO  purser: boarding complete (the doors-close time)
 INFO  purser: BoardingComplete playing: BoardingComplete
 INFO  purser: ArmDoors playing: ArmDoors

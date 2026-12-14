@@ -1,6 +1,6 @@
 # line-up: an early signal hurries the cabin check; seats follow CabinSecured (D-23)
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
     15.50  out    play ArmDoors
     15.50  event  ArmDoors playing: ArmDoors @z-1/l43200
     15.50  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now ArmDoors

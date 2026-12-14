@@ -1,18 +1,20 @@
 # hot start: parked with engines running skips boarding until they are shut down at the gate
      0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-     0.25  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
     10.25  note   started parked with engines running: boarding skipped until the engines are shut down at the gate
     10.25  state  Doors armed | PreFlight | pack locked | boarding -1.00..-1.00 | attempt 1 | now - | note: Started with engines running: boarding skipped. Shut the engines down at the gate to board.
     10.25  next   PreSafetyBriefing when the aircraft moves (pushback or taxi) | Boarding after the engines are shut down at the gate
-    75.50  note   engines shut down at the gate: boarding can start
-    75.50  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
-    75.50  next   Boarding starts 15 s after a door is open at the gate with power, or on a cabin call
-    90.75  note   boarding started (doors open), complete in 22:37
-    90.75  out    music on
-    90.75  state  Boarding | PreFlight | boarding 90.75..1448.30 | attempt 1 | now -
-    90.75  next   BoardingWelcome in 0:39 | BoardingComplete in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or a cabin call
+    79.50  note   engines shut down at the gate: boarding can start
+    79.50  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+    79.50  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+   112.50  note   boarding started (NO SMOKING flicked twice), loaded in 22:37
+   112.50  out    music on
+   112.50  state  Boarding | PreFlight | boarding 112.50..1470.05 | attempt 1 | now -
+   112.50  next   BoardingWelcome in 0:39 | BoardingComplete, doors close in 22:37 | BoardingComplete sooner on beacon, pushback, engine start or three cabin calls; a cabin call halves the loading
 --- log ---
 INFO  purser: started parked with engines running: boarding skipped until the engines are shut down at the gate
-INFO  purser: cabin call: started with engines running; shut the engines down at the gate to board
+INFO  purser: NO SMOKING flick: started with engines running; shut the engines down at the gate to board
+INFO  purser: NO SMOKING flick: started with engines running; shut the engines down at the gate to board
 INFO  purser: engines shut down at the gate: boarding can start
-INFO  purser: boarding started (doors open), complete in 22:37
+INFO  purser: NO SMOKING flick: flick it again within 20 s to start boarding
+INFO  purser: boarding started (NO SMOKING flicked twice), loaded in 22:37

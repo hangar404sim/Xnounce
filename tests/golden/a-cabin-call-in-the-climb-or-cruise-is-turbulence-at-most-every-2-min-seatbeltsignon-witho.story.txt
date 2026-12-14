@@ -1,0 +1,28 @@
+# a cabin call in the climb or cruise is Turbulence, at most every 2 min; SeatbeltSignOn without the file (D-35)
+     0.25  state  At the gate | PreFlight | boarding -1.00..-1.00 | attempt 1 | now -
+     0.25  next   Boarding starts on a payload change on the ISCS, or NO SMOKING flicked twice
+    10.25  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+    10.25  next   -
+    20.50  note   cabin call in the climb or cruise: Turbulence
+    20.50  out    play Turbulence
+    20.50  event  Turbulence playing: Turbulence @z-1/l43200
+    20.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now Turbulence
+    20.50  next   -
+    28.50  event  Turbulence played: Turbulence @z-1/l43200
+    28.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+    28.50  next   -
+   150.50  note   cabin call in the climb or cruise: Turbulence
+   150.50  out    play Turbulence
+   150.50  event  Turbulence playing: Turbulence @z-1/l43200
+   150.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now Turbulence
+   150.50  next   -
+   158.50  event  Turbulence played: Turbulence @z-1/l43200
+   158.50  state  Cruise | Cruise | pack locked | took off | boarding -1.00..-1.00 | attempt 1 | now -
+   158.50  next   -
+--- log ---
+INFO  purser: started airborne (Cruise): earlier events marked done
+INFO  purser: cabin call in the climb or cruise: Turbulence
+INFO  purser: Turbulence playing: Turbulence
+INFO  purser: cabin call: Turbulence was called 0:10 ago; the next one may come in 1:50
+INFO  purser: cabin call in the climb or cruise: Turbulence
+INFO  purser: Turbulence playing: Turbulence

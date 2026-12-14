@@ -1,9 +1,8 @@
-// The headless UI test: every tab and every Settings page, with the real B612
-// fonts, from narrow to wide, in both themes, with the colour-blind colours,
-// the Timeline and the Log on and off, in every plugin state, with ImGui's
-// assertions on. It also fails when a draw list reaches the 16-bit index
-// range, because ImgWindow's OpenGL path ignores the vertex offset.
-// Run it with `ctest --preset dev` (CTest name `ui`).
+// Headless UI smoke test (CTest target `ui`): renders every tab and Settings
+// page with the real B612 fonts across widths, themes, color-blind mode,
+// visibility toggles, and plugin states with ImGui assertions enabled.
+// Fails if any draw list reaches 65536 vertices, because ImgWindow's OpenGL
+// renderer does not support ImGuiBackendFlags_RendererHasVtxOffset.
 #include <imgui.h>
 #include <imgui_impl_null.h>
 
@@ -36,7 +35,7 @@ static int gFail = 0;
 namespace {
 
 int gFrames = 0;
-int gMaxVtx = 0;  // busiest frame proves the tabs draw
+int gMaxVtx = 0;  // Peak vertex count; guards against empty/no-op rendering.
 
 void frame(xn::ui::UiModel& m, xn::ui::UiState& s, float w, float h) {
   ImGui_ImplNullPlatform_NewFrame();
@@ -83,7 +82,8 @@ void fillActive(xn::ui::UiModel& m, const State& st, int variant) {
   m.aircraftName = st.active ? "ToLiss" : "";
   m.loadedAircraft =
       st.active ? "" : (variant % 2 ? "Laminar Research Cessna 172 SP" : "");
-  m.oldPlugin = !st.active && variant == 2;  // fxannounce still installed
+  // Simulates the legacy FXAnnounce plugin still being installed.
+  m.oldPlugin = !st.active && variant == 2;
   m.stage = st.active ? "Cabin secured, waiting for line-up" : "";
   m.playing = st.playing ? "Cabin crew safety check" : "";
   m.playingFenix = st.playing ? "SafetyBriefing" : "";
@@ -152,8 +152,8 @@ void fillActive(xn::ui::UiModel& m, const State& st, int variant) {
     m.liveInputs = {{"FMGS phase", "Cruise (3)"},
                     {"Passenger doors", "most open 0%, L1 0%"},
                     {"Cabin PA heard", "clear 0%, through the door 10%"}};
-  // The 737's cabin crew (VP_SPEC § 4.7): the Status line and the Log tab's
-  // Aircraft check, with one action unavailable.
+  // Populate 737 cabin crew status and Aircraft Check rows
+  // (docs/VP_SPEC.md § 4.7), including one unavailable action.
   m.crewActions.clear();
   m.crewNote.clear();
   m.checks.clear();
@@ -186,9 +186,9 @@ int main() {
   io.IniFilename = nullptr;
   ImGui_ImplNullPlatform_Init();
   ImGui_ImplNullRender_Init();
-  io.BackendFlags &=
-      ~ImGuiBackendFlags_RendererHasVtxOffset;  // like imgwindows gl path
-  xn::ui::addFonts(io.Fonts);                   // same fonts as the plugin
+  // Match ImgWindow's OpenGL backend (16-bit vertex indices, no VtxOffset).
+  io.BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
+  xn::ui::addFonts(io.Fonts);
   CHECK(xn::ui::fonts().regular && xn::ui::fonts().bold && xn::ui::fonts().mono,
         "B612 fonts did not load");
 
@@ -281,8 +281,8 @@ int main() {
           }
       }
 
-  // every Settings page, with an aircraft loaded and while dormant (then the
-  // aircraft page lists every aircraft's settings under its name)
+  // Exercise every Settings page both active and dormant (dormant mode lists
+  // every aircraft module's settings under its own heading).
   for (int active = 1; active >= 0; --active)
     for (int theme = 0; theme < 2; ++theme)
       for (float w : {520.0f, 1200.0f})
@@ -297,7 +297,7 @@ int main() {
                 s.settingsPage);
         }
 
-  // text size extremes small window
+  // Exercise minimum and maximum font scales in a compact window.
   for (float scale : {0.6f, 2.0f}) {
     settings.fontScale = scale;
     for (int tab : xn::ui::kTabIds) {
@@ -307,7 +307,7 @@ int main() {
     }
   }
 
-  // the timers count on between the plugin's refreshes
+  // Verify client-side interpolation of timers and progress between refreshes.
   CHECK(xn::ui::countdown(10, 0.25) == 9.75, "countdown");
   CHECK(xn::ui::countdown(0.1, 0.25) == 0, "countdown stops at now");
   CHECK(xn::ui::countdown(-1, 0.25) == -1, "a waiting row stays waiting");
@@ -324,7 +324,7 @@ int main() {
         "boarding counts on");
   CHECK(xn::ui::boardingProgress(-1, 100, 50) == -1, "not boarding");
 
-  // drawing alone never changes settings or fires actions
+  // Passive rendering without input must never trigger settings or actions.
   CHECK(applied == 0, "onSettingsChanged fired %d times without input",
         applied);
   CHECK(actions == 0, "actions fired %d times without input", actions);

@@ -11,10 +11,9 @@
 
 namespace xn::zibo737 {
 
-/// Who made the loaded 737.
 enum class Maker { Unknown, Zibo, LevelUp };
 
-/// The maker, from the .acf author and studio and the aircraft's folder.
+/// Infers the maker from the .acf author, studio, and file path.
 Maker makerOf(const LoadedAircraft& aircraft);
 /// "737-600" to "737-900ER" from the ICAO designator and the .acf file name,
 /// or empty when it is no 737NG.

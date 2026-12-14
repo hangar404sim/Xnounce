@@ -1,18 +1,13 @@
 /// @file
-/// The plugin between XPluginEnable and XPluginDisable.
+/// Top-level plugin controller wired to X-Plane's lifecycle entry points.
 ///
-/// `plugin.cpp` forwards X-Plane's entry points here. `App` owns the parts
-/// and runs them in order each tick (docs/ARCHITECTURE.md § 2):
+/// `src/plugin.cpp` forwards X-Plane's callbacks here. Each tick runs the
+/// pipeline in order (docs/ARCHITECTURE.md § 2):
 ///
 ///     simulator -> aircraft module -> SimState -> purser -> player
 ///
-/// The work itself is in the parts: `PackService` (Airline Packs),
-/// `FlightPlanService` (SimBrief), `Purser` (when to announce what), `Player`
-/// (audio), `Commands` (menu and commands), `SettingsStore`, and the
-/// presenter that fills the window's model. `App` decides which aircraft
-/// module is active and when the flight starts over.
-///
-/// Everything here runs on X-Plane's main thread.
+/// `App` owns the services, selects the active aircraft module, and manages
+/// flight resets. Everything in this class runs on X-Plane's main thread.
 #pragma once
 
 #include <XPLMProcessing.h>
@@ -43,42 +38,45 @@ namespace xn {
 class App {
  public:
   static App& get();
-  /// Runs when the library is unloaded. It never calls into X-Plane
+  /// Runs on library unload; never calls into X-Plane
   /// (docs/ARCHITECTURE.md § 4, rule 7).
   ~App();
 
-  // X-Plane's entry points.
-  void start();    ///< XPluginStart: paths, the log, the settings.
-  void enable();   ///< XPluginEnable: flight loops, menu, audio, first scan.
-  void disable();  ///< XPluginDisable: releases everything X-Plane owns.
-  void stop();     ///< XPluginStop.
+  void start();
+  void enable();
+  /// Releases all XPLM resources so `~App()` never touches X-Plane.
+  void disable();
+  void stop();
   void onMessage(int msg, void* param);
 
-  // What the menu, the commands and the window's buttons do.
   void toggleWindow();
-  void skip();     ///< Stops the announcement that is playing.
-  void advance();  ///< Fires the next pending purser event now.
+  void skip();
+  /// Triggers the next pending purser event immediately.
+  void advance();
   void toggleMute();
   void toggleOverwater();
-  void rescan();    ///< Scans the Airline Packs again.
-  void reenable();  ///< Leaves safe mode after repeated faults.
+  /// Reloads livery and aircraft files and starts a fresh Airline Pack scan.
+  void rescan();
+  /// Exits fault-guard safe mode and resumes flight loops.
+  void reenable();
 
-  // Flight loop bodies. They return X-Plane's "call me again in" value.
-  /// Looks at the loaded aircraft until a module recognises it or the wait
-  /// for late datarefs is over.
+  /// Polls the loaded aircraft until a module recognises it or the late-dataref
+  /// detection window expires. Returns X-Plane's next-call interval (0 to
+  /// stop).
   float detectTick();
-  /// One purser tick. Runs only while an aircraft module is active.
+  /// Runs one snapshot, purser, and model tick while an aircraft module is
+  /// active. Returns X-Plane's next-call interval (0 to stop).
   float mainTick(float elapsed);
-  /// Every frame while active: the player's volumes, pause and resume, and
-  /// the PA's power cut-out, so volume changes are smooth.
+  /// Runs every frame while active for smooth volume fades, PA power cut-outs,
+  /// and per-frame aircraft announcement silencing. Returns -1.0f to stay
+  /// per-frame, or 0 to stop.
   float audioTick(float elapsed);
 
-  /// The model the window draws, or null while the plugin is disabled.
   ui::UiModel* model() { return enabled_ ? &model_ : nullptr; }
-  /// Called by the window before it draws. While dormant no flight loop
-  /// refreshes the model or picks up a finished pack scan, so this does.
-  /// While active it refreshes the model when an action changed it since the
-  /// last frame, and sets the model's age so the window's timers move.
+  /// Called by the window before drawing. While dormant no flight loop runs,
+  /// so this polls finished pack scans and refreshes the model; while active it
+  /// flushes pending UI-triggered changes and updates `ageSec` for timer
+  /// interpolation.
   void uiRefresh();
 
  private:
@@ -86,18 +84,20 @@ class App {
   void scheduleDetection(float seconds);
   void activate(AircraftModule& module, const LoadedAircraft& aircraft,
                 const Recognition& recognition);
-  /// Stops the purser. `aircraftGone`: the aircraft is unloading or
-  /// reloading, so its handles are stale and nothing is written to it (the
-  /// cabin actions don't put its options back; docs/ARCHITECTURE.md § 4).
+  /// Stops the purser and goes dormant. When `aircraftGone` is true, the
+  /// aircraft is unloading or reloading so its handles are stale and cabin
+  /// actions skip restoring aircraft options (docs/ARCHITECTURE.md § 4,
+  /// rule 4).
   void deactivate(const char* why, bool aircraftGone = false);
-  /// The cabin crew's actions after the purser's tick (VP_SPEC § 4.7).
+  /// Applies cabin crew actions and pending aircraft chimes
+  /// (docs/VP_SPEC.md § 4.7).
   void runCabinActions();
   void enterSafeMode();
   void updateMenu();
   void loadSettingsFile();
   void saveSettingsFile();
-  /// Applies settings that other parts cache: the log level and the muffle
-  /// filter.
+  /// Pushes settings cached by other subsystems (log level and `DecodeCache`
+  /// muffle, PA aging, and shaping).
   void applySettings();
   void refreshModel();
 
@@ -106,22 +106,22 @@ class App {
   void updateAircraftType();
   void resolvePackNow(const char* why);
   SelectContext selectContext() const;
-  /// A new flight begins: stops audio and makes the purser work out the
-  /// state of the flight again (VP_SPEC § 4.4).
+  /// Stops audio and resets flight state so the purser re-infers the flight
+  /// (docs/VP_SPEC.md § 4.4).
   void resetFlight(const char* why);
   void trackRefuel();
-  /// Notices a teleport or situation load: a jump of more than 1 NM in one
-  /// tick resets the flight.
+  /// Resets the flight if position jumps more than 1 NM in one tick (teleport
+  /// or situation load).
   void trackPosition();
   void recordTrace();
   void onObservedCommand(const ObservedCommand& command);
-  /// ICAO designator of the aircraft as flown now.
   std::string flyingIcao() const;
 
-  // Folders, all with a trailing separator.
+  // Directories, all with a trailing path separator.
   std::string xpRoot_, pluginsDir_, outputDir_, prefsDir_;
   std::string settingsPath_;
-  /// `FXAnnounce.ini`, read once when there is no `Xnounce.ini` yet.
+  /// Legacy `FXAnnounce.ini`, read once when `Xnounce.ini` does not exist yet
+  /// (docs/ARCHITECTURE.md § 5.1).
   std::string legacySettingsPath_;
 
   SettingsStore store_;
@@ -129,61 +129,65 @@ class App {
   ui::UiModel model_;
 
   bool enabled_ = false;
-  /// A supported aircraft is loaded and the purser runs.
+  /// True while a supported aircraft is loaded and the purser is running.
   bool active_ = false;
   bool muted_ = false;
-  /// This flight may play [Overwater] files (VP_SPEC § 3.1, D-2).
+  /// True when `[Overwater]` files are eligible on this flight
+  /// (docs/VP_SPEC.md § 3.1, D-2).
   bool overwater_ = false;
 
-  // The aircraft.
   AircraftModules modules_;
-  AircraftModule* module_ = nullptr;  ///< The active module, else null.
-  LoadedAircraft aircraft_;           ///< The aircraft the purser runs on.
-  LoadedAircraft loaded_;             ///< Whatever is loaded, for Status.
-  std::string dormantNote_;           ///< Why a recognised aircraft is dormant.
+  AircraftModule* module_ = nullptr;  ///< Non-owning pointer into `modules_`,
+                                      ///< or nullptr while dormant.
+  LoadedAircraft aircraft_;           ///< Active supported aircraft.
+  LoadedAircraft loaded_;             ///< Any loaded aircraft (for dormant UI).
+  std::string dormantNote_;           ///< Reason a recognised aircraft is
+                                      ///< dormant.
   AircraftType type_;
 
-  // The simulator.
   XpCommon common_;
   SimState sim_;
   Recorder recorder_;
-  /// The raw aircraft values last written to the trace, to write changes
-  /// only.
+  /// Last raw aircraft values written to the trace, for change-only logging.
   std::map<std::string, std::string> rawLast_;
   double rawAt_ = -1;
-  /// An action from the window or a command changed what the window shows;
-  /// the next frame refreshes the model instead of waiting for the flight
-  /// loop.
+  /// Set by UI or command actions so the next draw refreshes immediately
+  /// instead of waiting for the 4 Hz flight loop.
   bool modelDirty_ = false;
-  /// When the model was last filled (`simSeconds()`), for its age.
+  /// `TestSound` index queued for the next main tick, or -1 when none.
+  int pendingTest_ = -1;
+  /// `simSeconds()` when the model was last built, or -1 if never.
   double modelAt_ = -1;
 
   PackService packs_;
   SimbriefSource sbh_;
   FlightPlanService plans_{sbh_, settings_};
 
-  // Created at enable. Destroyed in this order: purser, player, cache.
+  // Member order matters: destroyed in reverse (`purser_`, `player_`, `cache_`)
+  // because each holds a reference to the previous.
   std::unique_ptr<DecodeCache> cache_;
   std::unique_ptr<Player> player_;
   std::unique_ptr<Purser> purser_;
 
-  /// The cabin crew's plan for the aircraft's cabin actions (VP_SPEC § 4.7).
+  /// Translates purser stage into desired cabin actions (docs/VP_SPEC.md
+  /// § 4.7).
   CabinCrew crew_;
   RefuelDetector refuel_;
   bool havePos_ = false;
   double lastLat_ = 0, lastLon_ = 0;
-  /// To notice the purser unlocking the pack for the next flight.
+  /// Previous `packLocked()` state to detect unlocking on a new flight.
   bool packWasLocked_ = false;
-  /// X-Plane is replaying: Xnounce sleeps (VP_SPEC § 4.4).
+  /// True while X-Plane is in replay and Xnounce sleeps
+  /// (docs/VP_SPEC.md § 4.4).
   bool inReplay_ = false;
 
-  /// The window was open when the plugin went dormant: open it again on the
-  /// next supported aircraft.
+  /// True if the window was open when going dormant, so it reopens on the next
+  /// supported aircraft.
   bool hiddenWhenDormant_ = false;
-  /// Path of the aircraft the "not supported yet" line was logged for.
+  /// `.acf` path already logged as recognised-but-unsupported, to log once.
   std::string unsupportedLogged_;
-  /// The plugin under its old name (FXAnnounce) is installed and enabled.
-  /// Both would play every announcement, so this one stays dormant.
+  /// True when the legacy FXAnnounce plugin is enabled; Xnounce stays dormant
+  /// so both plugins do not play announcements (docs/ARCHITECTURE.md § 5.1).
   bool oldPlugin_ = false;
 
   XPLMFlightLoopID detectLoop_ = nullptr;

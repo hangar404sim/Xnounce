@@ -10,37 +10,30 @@
 
 namespace xn::zibo737 {
 
-/// The `[zibo737]` section of `Xnounce.ini` and the 737 rows of `[boarding]`.
+/// The `[zibo737]` section of `Xnounce.ini`.
 struct Options {
-  /// The camera is in the cabin when it is this far aft of the eye point:
-  /// the cockpit's rear wall is about 1.2 m behind it (the LevelUp's sound
-  /// spaces, docs/aircraft/zibo737.md § 3).
+  /// Camera distance aft of the pilot's eye point (m) that counts as in the
+  /// cabin; the cockpit's rear wall is ~1.2 m aft (docs/aircraft/zibo737.md
+  /// § 2).
   float cockpitDepthM = 1.2f;
-  /// A thrust lever at or above this ratio counts as takeoff thrust.
+  /// Thrust lever ratio at or above which thrust counts as takeoff thrust.
   float takeoffLever = 0.85f;
 
-  /// Cabin actions (VP_SPEC § 4.7), each off by default. The crew closes the
-  /// doors at BoardingComplete and opens L1 after DisarmDoors.
+  /// Close doors at BoardingComplete and open L1 after DisarmDoors
+  /// (docs/VP_SPEC.md § 4.7).
   bool actDoors = false;
-  /// The crew sets the cabin lights through the flight.
+  /// Manage cabin lighting through the flight (docs/VP_SPEC.md § 4.7).
   bool actLights = false;
-  /// The cabin lights in darkness between takeoff and landing: 0 Cruise,
+  /// Night-cruise cabin lighting preset between takeoff and landing: 0 Cruise,
   /// 1 Night, 2 Sleep.
   int nightCruiseLights = 1;
-  /// The cabin's call to the cockpit sounds the aircraft's own chime (Zibo).
+  /// Use the aircraft's own cabin chime for cockpit calls (Zibo only;
+  /// docs/VP_SPEC.md § 4.7).
   bool actChime = false;
-  /// Silence the aircraft's own cabin crew announcements (VP_SPEC § 4.7,
-  /// D-32). The only action that is on by default; the captain's messages
-  /// still play.
+  /// Silence the aircraft's own cabin crew announcements (docs/VP_SPEC.md
+  /// § 4.7, D-32). The only cabin action on by default; captain messages still
+  /// play.
   bool silenceAircraftPa = true;
-
-  /// Boarding lead and default seats per model (VP_SPEC § 4.1a). The seats
-  /// are used only when neither the SimBrief plan nor the aircraft's cabin
-  /// layout gives them.
-  BoardingLead b736{26, 31, 120};
-  BoardingLead b737{28, 34, 140};
-  BoardingLead b738{30, 37, 172};
-  BoardingLead b739{32, 39, 189};
 };
 
 /// The definitions of these settings, bound to `o`.

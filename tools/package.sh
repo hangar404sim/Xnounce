@@ -23,14 +23,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 version=$(sed -n 's/^project(Xnounce VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
 [ -n "$version" ] || die "no project(Xnounce VERSION ...) in CMakeLists.txt"
 
-# The CHANGELOG section for this version: everything after "## <version>" up to the next "## " heading,
-# without leading blank lines.
+# Extract CHANGELOG.md's "## <version>" section; sed strips leading blank
+# lines and $(...) strips trailing ones.
 changes=$(awk -v v="$version" '
     /^## / { if (found) exit; found = ($2 == v); next }
-    found' "$root/CHANGELOG.md" | sed -e '/./,$!d')   # $(...) drops the trailing blank lines
+    found' "$root/CHANGELOG.md" | sed -e '/./,$!d')
 
 if [ -n "$tag" ]; then
-    # A release candidate is tagged vX.Y.Z-rc.N and uses the X.Y.Z section, introduced as a candidate.
     rc=""
     case "$tag" in
         "v$version-rc."*)

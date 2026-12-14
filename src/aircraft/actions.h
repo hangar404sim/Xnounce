@@ -1,14 +1,14 @@
 /// @file
-/// The cabin crew's hands in one aircraft (VP_SPEC § 4.7).
+/// Interface for cabin crew actions in one aircraft (docs/VP_SPEC.md § 4.7).
 ///
 /// An aircraft module that can act on its aircraft (open a door, set the
 /// cabin lights) returns a `CabinActions` from `AircraftModule::actions()`.
-/// It is the only way the plugin changes the aircraft (docs/ARCHITECTURE.md
-/// § 4, rule 4): it acts only on what the user switched on, from the main
-/// flight loop, one step per item and tick, and puts back the aircraft
-/// options it changed.
+/// This is the only path by which the plugin modifies the aircraft
+/// (docs/ARCHITECTURE.md § 4, rule 4): it acts only on user-enabled actions,
+/// from the main flight loop, one step per item per tick, and restores any
+/// aircraft options it changed.
 ///
-/// This header needs no X-Plane SDK. An implementation does.
+/// This header needs no X-Plane SDK; implementations do.
 #pragma once
 
 #include <functional>
@@ -20,26 +20,26 @@
 
 namespace xn {
 
-/// One action as the window shows it: its name, whether the user switched it
-/// on, and whether the aircraft allows it.
+/// UI status of one cabin action, pairing user intent with aircraft support.
 struct ActionStatus {
-  std::string name;  ///< "Doors", "Cabin lights"...
-  bool on = false;   ///< The user's setting.
-  bool available = false;
-  /// Why it isn't available ("LevelUp's sounds have no cabin chime"), or
-  /// what it is doing now.
+  std::string name;        ///< Display label, e.g. "Doors", "Cabin lights".
+  bool on = false;         ///< Enabled in user settings.
+  bool available = false;  ///< Supported by the loaded aircraft.
+  /// Reason the action is unavailable (e.g. "LevelUp's sounds have no cabin
+  /// chime"), or a short note on current activity.
   std::string note;
 };
 
-/// One row of the Log tab's Aircraft check: something the module can try,
-/// with the aircraft's reading and the result of the last try.
+/// One row in the Log tab's Aircraft check table.
 struct CheckRow {
-  std::string label;    ///< "Close door L1"
-  std::string reading;  ///< "L1 0.00"
-  std::string result;   ///< "before 1.00, after 0.00", or empty.
+  std::string label;    ///< e.g. "Close door L1"
+  std::string reading;  ///< e.g. "L1 0.00"
+  std::string
+      result;  ///< e.g. "before 1.00, after 0.00", or empty before a try.
   bool available = true;
 };
 
+/// Executes cabin crew actions for one aircraft. Main thread only.
 class CabinActions {
  public:
   virtual ~CabinActions() = default;
@@ -50,43 +50,45 @@ class CabinActions {
     sink_ = std::move(sink);
   }
 
-  /// The actions of this aircraft and their state, for the window.
+  /// Current UI status of each action this aircraft offers.
   virtual std::vector<ActionStatus> status() const = 0;
-  /// The user switched at least one action on.
+  /// True when at least one available cabin action (excluding PA silencing) is
+  /// active and enabled.
   virtual bool anyOn() const = 0;
-  /// What the window says about the aircraft's own announcements (silenced,
-  /// or why they can't be), or empty.
+  /// UI note describing how the aircraft's own announcements are handled
+  /// (silenced, or why they cannot be), or empty.
   virtual std::string announcementNote() const = 0;
 
-  /// One tick of the main flight loop: carry out the parts of `plan` the user
-  /// switched on.
+  /// Runs one main-flight-loop tick, carrying out the user-enabled parts of
+  /// `plan`.
   virtual void tick(const CabinPlan& plan, const SimState& s) = 0;
-  /// A new flight: forget what was done, so the plan applies afresh.
+  /// Resets action tracking for a new flight so `plan` applies afresh.
   virtual void newFlight() = 0;
-  /// Every frame, from the audio flight loop on the main thread, at sim time
-  /// `t`: silencing the aircraft's own cabin announcements must catch each
-  /// one as it starts (VP_SPEC § 4.7).
+  /// Called every frame from the audio flight loop (main thread) at sim time
+  /// `t` so the aircraft's own cabin announcements can be silenced as each
+  /// starts (docs/VP_SPEC.md § 4.7).
   virtual void everyFrame(double t) { (void)t; }
-  /// X-Plane is rebuilding its sound banks: sound handles are void.
+  /// Called when X-Plane rebuilds its sound banks and existing sound handles
+  /// become invalid.
   virtual void soundBanksUnloading() {}
-  /// The aircraft is playing a cabin announcement of its own that wasn't
-  /// silenced (VP_SPEC § 4.7).
+  /// True while the aircraft is playing an unsilenced cabin announcement of
+  /// its own (docs/VP_SPEC.md § 4.7).
   virtual bool aircraftSpeaking() const { return false; }
 
-  /// True when the aircraft sounds the cabin's call to the cockpit itself
-  /// (the action is on and the aircraft allows it). The player then doesn't
-  /// play its chime, and the app calls `chime()`.
+  /// True when the aircraft sounds its own cockpit call chime (action enabled
+  /// and supported). The player then suppresses its chime and calls `chime()`.
   virtual bool ownChime() const = 0;
+  /// Triggers the aircraft's own cockpit call chime; no-op unless `ownChime()`.
   virtual void chime() = 0;
 
-  /// The plugin stops acting: puts back the aircraft options it changed,
-  /// unless the aircraft is gone (unloading or reloading), whose handles are
-  /// stale.
+  /// Stops acting and restores any aircraft options the plugin changed.
+  /// @param aircraftGone True when the aircraft is unloading or reloading;
+  ///        skips writes because its handles are stale.
   virtual void release(bool aircraftGone) = 0;
 
-  /// The Aircraft check (Log tab).
+  /// Rows for the Log tab's Aircraft check.
   virtual std::vector<CheckRow> checks() const = 0;
-  /// Queues the check `row`; the next tick carries it out.
+  /// Queues check `row` to run on the next main-loop tick.
   virtual void tryCheck(int row) = 0;
 
  protected:

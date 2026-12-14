@@ -1,5 +1,3 @@
-/// @file
-/// Implements `src/app/settings_store.h`; the interface is documented there.
 #include "app/settings_store.h"
 
 #include <cstring>
@@ -11,20 +9,27 @@
 
 namespace xn {
 
-SettingsStore::SettingsStore() {
-  defs_ = coreSettingDefs(core_);
-  for (SettingDef& d : aircraftSettingDefs(aircraft_)) {
-    // Before the first shared setting of the same ini section, or at the end
-    // when the section is the aircraft's own.
-    auto at = defs_.end();
-    for (auto it = defs_.begin(); it != defs_.end(); ++it)
+namespace {
+
+std::vector<SettingDef> allDefs(Settings& core, AircraftOptions& aircraft) {
+  std::vector<SettingDef> defs = coreSettingDefs(core);
+  for (SettingDef& d : aircraftSettingDefs(aircraft)) {
+    // Insert before the first shared setting (empty group) in the same INI
+    // section, or append when the section belongs solely to the aircraft.
+    auto at = defs.end();
+    for (auto it = defs.begin(); it != defs.end(); ++it)
       if (!*it->group && std::strcmp(it->section, d.section) == 0) {
         at = it;
         break;
       }
-    defs_.insert(at, std::move(d));
+    defs.insert(at, std::move(d));
   }
+  return defs;
 }
+
+}  // namespace
+
+SettingsStore::SettingsStore() { defs_ = allDefs(core_, aircraft_); }
 
 std::vector<std::string> SettingsStore::loadIni(const Ini& ini) {
   ini_ = ini;
@@ -33,6 +38,18 @@ std::vector<std::string> SettingsStore::loadIni(const Ini& ini) {
   std::vector<std::string> notes = migrateAircraftOptions(ini_, aircraft_);
   for (std::string& n : migrateSettings(ini_, core_))
     notes.push_back(std::move(n));
+  // Erase deprecated keys after migration has read them so they do not persist
+  // on save.
+  std::vector<std::pair<std::string, std::string>> gone = removedSettingKeys();
+  for (auto& k : removedAircraftOptionKeys()) gone.push_back(std::move(k));
+  for (const auto& [sec, key] : gone) ini_.erase(sec, key);
+  // `reset = yes`, set by hand in the file (docs/ARCHITECTURE.md § 5).
+  if (core_.resetRequested) {
+    resetToDefaults();
+    core_.resetRequested = false;
+    notes.emplace_back(
+        "[general] reset = yes: every setting is back to its default");
+  }
   return notes;
 }
 
@@ -59,9 +76,12 @@ bool SettingsStore::save(const std::string& path) {
   std::filesystem::create_directories(p.parent_path(), ec);
   std::ofstream out(p, std::ios::binary | std::ios::trunc);
   if (!out) return false;
-  out << "# Xnounce settings (edited from the Xnounce window; see "
-         "docs/VP_SPEC.md)\n"
-      << ini_.serialize();
+  // Build default-valued defs in the exact same order as `defs_` so
+  // writeDocumentedIni() can print each key's default in its comment.
+  Settings core;
+  AircraftOptions aircraft;
+  const std::vector<SettingDef> defaults = allDefs(core, aircraft);
+  out << writeDocumentedIni(defs_, defaults, ini_);
   return static_cast<bool>(out);
 }
 

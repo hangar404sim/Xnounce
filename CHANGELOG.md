@@ -7,6 +7,56 @@ and the release is refused if it's missing.
 The first public release of Xnounce. Release candidates (`v1.0.0-rc.N`) are published as prereleases while it is
 tested.
 
+### Boarding on your cue
+- **Boarding starts when you start it**, at the gate, on the first of:
+  - the 737 EFB's Airside Services boarding the passengers;
+  - loading the aircraft: a payload change on the 737 EFB or the ToLiss ISCS;
+  - NO SMOKING (or CHIME) switched off and on **twice within 20 seconds**, with power on.
+
+  The SimBrief boarding time, an open door and the cabin call button no longer start boarding, and the setting
+  *Boarding starts* is gone.
+- **The doors close on your SimBrief departure time.** Xnounce estimates the loading from the passengers, the fuel
+  still to load (SimBrief's ramp fuel against the fuel on board) and the cargo, and the longest of them counts.
+  - Everyone aboard early: the cabin waits with the music playing, without more welcomes, and BoardingComplete plays
+    10 minutes before the departure time.
+  - Running late: boarding goes on until everyone is aboard, the Status tab shows how late, and the pack's
+    DepartureDelayed plays 10 minutes after the departure time, if the pack has one.
+  - Without a SimBrief plan the doors close when everyone is aboard.
+- **Before boarding, the Status tab shows by when to start** ("Start boarding by 19:24Z"), counting the cabin's
+  preparation and the loading.
+- **Airside Services takes over** a boarding you started another way, and BoardingComplete plays as soon as it
+  reports the aircraft loaded (it never played when ATTEND had started the boarding first).
+- New settings under Boarding and Timing: the refuelling and cargo rates, the cabin preparation, the double flick's
+  window and the DepartureDelayed and Turbulence timings. The per-model boarding times are gone.
+
+### The pilots' signals
+- **A NO SMOKING flick** (off and on again within 10 seconds) **gives the routine cues:** after the doors are armed it
+  makes the cabin check quick; while taxiing it is the line-up signal; in the climb it tells the crew they may leave
+  their seats (AfterTakeoff now); in the cruise it is the top of descent (DescentStarted now, a cabin service that
+  hasn't started is dropped); in the descent it is the seats-for-landing signal.
+- **The cabin call button** (the ToLiss CALLS panel, ATTEND on the 737) **calls the crew's attention:** during
+  boarding it halves the loading time that is left, three presses within 5 seconds complete boarding at once, and
+  once everyone is aboard it closes the doors; in the climb and cruise it plays Turbulence (or SeatbeltSignOn if the
+  pack has none), at most every 2 minutes; in the descent it makes the cabin check before landing quick. It no longer
+  starts boarding, and the line-up and after-takeoff signals moved to the NO SMOKING flick.
+
+### Music and sound
+- **The boarding music loops** until boarding is complete; it could stop in the middle of boarding. Tracks up to 60
+  minutes play (a 30-minute track was skipped without a word); a track that can't play is named on the Packs tab.
+- **New setting Music before boarding** (off): the music plays while the cabin is prepared, from when Airside
+  Services starts, or else from when there is power with a door open, and carries on into boarding.
+- **Boost quiet audio** replaces *Even loudness*. It is off by default and only raises packs recorded too quietly;
+  it never turns a recording down.
+- **Worn and Old sound stronger**, and the new setting **PA wear** (70 %) sets how worn the PA sounds, from clean
+  to the most worn.
+- **Test buttons** beside the PA, music, interphone and buzzer volumes play a few seconds as you would hear them
+  where you sit.
+
+### The settings file
+- `Output/preferences/Xnounce.ini` now explains every setting in a comment above it (what it does, its values, its
+  default), in the order of the Settings pages, so you can change settings before starting X-Plane. Set `reset =
+  yes` under `[general]` to start again from the defaults.
+
 ### Zibo and LevelUp 737
 - **Xnounce now runs on the Zibo 737-800 and the LevelUp 737-600, -700, -800, -900 and -900ER**, with the same
   announcements as on the ToLiss: boarding, the briefings, the cabin's call before takeoff and landing, the flight
@@ -14,15 +64,14 @@ tested.
 - **The cabin's call to the cockpit needs no answer on the 737:** X-Plane's cabin chime sounds once and CabinSecured
   follows on your headset about 2 seconds later, at Xnounce's interphone volume. Cabin calls to the cockpit aren't
   common at US carriers, and the 737's audio panels aren't simulated far enough to take one. On the ToLiss the call
-  works as before. The overhead ATTEND button is the cockpit's cabin call, with every use it has on the ToLiss.
+  works as before. The overhead ATTEND button is the cockpit's cabin call, with the same uses as on the ToLiss.
 - **Select PA on the audio panel to hear the cabin PA clearly in the cockpit** (the 737 has no PA volume knob; Xnounce's
   PA volume applies). Otherwise you hear it through the cockpit door.
 - With an FMC that wasn't set up, Xnounce follows the flight itself.
 - **Xnounce follows the EFB's Airside Services** when you use it: boarding starts when the tablet asks for the
   NO SMOKING (or CHIME) switch and you set it, BoardingComplete plays when the aircraft is loaded, and deboarding
-  follows the tablet's deboarding. A cabin call doesn't hurry an Airside boarding. Without Airside Services,
-  boarding works as before.
-- New settings page **Zibo / LevelUp**, and boarding times for each 737 model under Boarding.
+  follows the tablet's deboarding. A single cabin call doesn't hurry an Airside boarding.
+- New settings page **Zibo / LevelUp**.
 
 ### The cabin crew on the 737
 - **New, all off by default: the cabin crew can act on the Zibo and LevelUp 737** (Settings → Zibo or LevelUp):
@@ -55,8 +104,6 @@ tested.
   transfers weren't noticed).
 - **Without power the PA is silent** whatever that setting says. When the power stays off for 3 seconds, the
   announcement that was playing is dropped and isn't repeated.
-- **New setting Even loudness** (on): every announcement plays at the same loudness, and the boarding music at its
-  own, so a pack's quiet recordings are no longer lost.
 - **New setting Cabin acoustics** (on): the PA sounds like a cabin's ceiling speakers instead of a small speaker at
   your ear: fuller, in stereo, with a little room.
 - **In the cabin the PA is louder near a row of ceiling speakers** and quieter between rows and towards the galleys
